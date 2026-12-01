@@ -39,9 +39,9 @@ import {
 } from "page_js/webservice_call_common/webserviceCallStandardPost_RejectObject_Class";
 import { handleAJAXError, handleAJAXError_Reading_ResponseBody_Failed } from "page_js/common_all_pages/handleServicesAJAXErrors";
 import {
-    webserviceCallStandardPost_LimitToOne_ConcurrentRequest_SessionStorage__get_LimitToOne_ConcurrentRequest,
-    webserviceCallStandardPost_LimitToOne_ConcurrentRequest_SessionStorage__set_LimitToOne_ConcurrentRequest
-} from "page_js/webservice_call_common/webserviceCallStandardPost_LimitToOne_ConcurrentRequest_SessionStorage";
+    webserviceCallStandardPost_LimitToOne_ConcurrentRequest_LocalStorage__get_LimitToOne_ConcurrentRequest,
+    webserviceCallStandardPost_LimitToOne_ConcurrentRequest_LocalStorage__set_LimitToOne_ConcurrentRequest
+} from "page_js/webservice_call_common/webserviceCallStandardPost_LimitToOne_ConcurrentRequest_LocalStorage";
 
 
 const MAX_CONCURRENT_REQUESTS__DEFAULT = 10;
@@ -50,25 +50,35 @@ const MAX_CONCURRENT_REQUESTS__LIMIT_TO_ONE = 1;
 
 /**
  *  Changed to MAX_CONCURRENT_REQUESTS__LIMIT_TO_ONE on specific errors.  See _limitToOne_ConcurrentRequest(...)
+ *
+ *  Local Storage read ONCE here on page load.  NOT read on every webservice call.
  */
 let _maxConcurrentRequests =
-    webserviceCallStandardPost_LimitToOne_ConcurrentRequest_SessionStorage__get_LimitToOne_ConcurrentRequest()
+    webserviceCallStandardPost_LimitToOne_ConcurrentRequest_LocalStorage__get_LimitToOne_ConcurrentRequest()
         ? MAX_CONCURRENT_REQUESTS__LIMIT_TO_ONE
         : MAX_CONCURRENT_REQUESTS__DEFAULT;
 
 /**
- *  Save flag to Session Storage so all Limelight pages later loaded in this browser tab limit to ONE concurrent request.
+ *  true after this page saved the flag to Local Storage.  Save only once per page.
+ */
+let _limitToOne_ConcurrentRequest_SavedTo_LocalStorage_ThisPage = false;
+
+/**
+ *  Save flag (expires in 12 hours) to Local Storage so all Limelight pages later loaded in this browser, in any tab, limit to ONE concurrent request.
  *  Also limit this page.  In progress requests continue.  Queued requests are then started one at a time.
+ *
+ *  Saved even if this page is already limited (flag was in Local Storage on page load) so the 12 hours restarts from this failure.
  */
 const _limitToOne_ConcurrentRequest = function ( { reason_ForLog } : { reason_ForLog: string } ) {
 
-    if ( _maxConcurrentRequests === MAX_CONCURRENT_REQUESTS__LIMIT_TO_ONE ) {
-        //  Already limited
+    if ( _limitToOne_ConcurrentRequest_SavedTo_LocalStorage_ThisPage ) {
+        //  Already saved by this page
         return; // EARLY RETURN
     }
 
-    const flagSet = webserviceCallStandardPost_LimitToOne_ConcurrentRequest_SessionStorage__set_LimitToOne_ConcurrentRequest({ reason_ForLog });
+    const flagSet = webserviceCallStandardPost_LimitToOne_ConcurrentRequest_LocalStorage__set_LimitToOne_ConcurrentRequest({ reason_ForLog });
     if ( flagSet ) {
+        _limitToOne_ConcurrentRequest_SavedTo_LocalStorage_ThisPage = true;
         _maxConcurrentRequests = MAX_CONCURRENT_REQUESTS__LIMIT_TO_ONE;
     }
 }
