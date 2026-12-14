@@ -60,7 +60,7 @@ npx playwright test -g "login"
 | File | Description |
 |------|-------------|
 | `login.spec.ts` | Login page smoke test - verifies page loads with expected elements |
-| `projects-list.spec.ts` | Projects list page - verifies unauthenticated redirect to login |
+| `projects-list.spec.ts` | Projects list page - verifies unauthenticated users get the login page |
 
 ## Configuration
 
