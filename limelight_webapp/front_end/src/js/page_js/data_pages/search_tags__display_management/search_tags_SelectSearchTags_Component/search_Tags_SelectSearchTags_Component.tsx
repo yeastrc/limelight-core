@@ -17,6 +17,7 @@ import {
     limelight_Tooltip_React_Extend_Material_UI_Library__Main__Common_Properties__For_FollowMousePointer,
     Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component
 } from "page_js/common_all_pages/tooltip_React_Extend_Material_UI_Library/limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component";
+import { searchTags_SearchCount_Display__countForTagId, searchTags_SearchCount_Display__tooltipLine } from "page_js/data_pages/search_tags__display_management/searchTags_SearchCount_Display";
 
 /////
 
@@ -74,6 +75,9 @@ interface Search_Tags_SelectSearchTags_Component_Props {
     searchTagData_Root: Search_Tags_SelectSearchTags_Component_SearchTagData_Root
     search_Tags_Selections_Object: Search_Tags_Selections_Object
     searchTagsSelected_Changed_Callback: Search_Tags_SelectSearchTags_Component_SelectedSearchTagIds_Callback
+    //  Optional:  number of searches ( in the project ) that have each tag, keyed by tagId -- shown in each
+    //  tag's tooltip.  Optional so this shared component works where the count isn't available.
+    searchesPerTagId_Map?: ReadonlyMap<number, number>
 }
 
 /**
@@ -288,6 +292,7 @@ export class Search_Tags_SelectSearchTags_Component extends React.Component< Sea
                 key={ tag_Internal.tag_Entry.tagId }
                 tag_Internal={ tag_Internal }
                 search_Tags_Selections_Object={ this.props.search_Tags_Selections_Object }
+                searchesPerTagId_Map={ this.props.searchesPerTagId_Map }
 
                 searchTagsSelected_Changed_Callback={ this.props.searchTagsSelected_Changed_Callback }
             />
@@ -308,6 +313,7 @@ interface INTERNAL__Search_Tag_SINGLE_Component_Props {
 
     tag_Internal: INTERNAL__Search_Tags_SelectSearchTags_Component_SingleSearchTag_Entry
     search_Tags_Selections_Object: Search_Tags_Selections_Object
+    searchesPerTagId_Map?: ReadonlyMap<number, number>
 
     searchTagsSelected_Changed_Callback: Search_Tags_SelectSearchTags_Component_SelectedSearchTagIds_Callback
 }
@@ -506,6 +512,7 @@ export class INTERNAL__Search_Tag_SINGLE_Component extends React.Component< INTE
                     title={
                         <div className=" word-break-break-word-backup-break-all ">
                             { tooltip_Inner }
+                            { searchTags_SearchCount_Display__tooltipLine( searchTags_SearchCount_Display__countForTagId( this.props.searchesPerTagId_Map, tag_Entry.tagId ), 8 ) }
                         </div>
                     }
                     { ...limelight_Tooltip_React_Extend_Material_UI_Library__Main__Common_Properties__For_FollowMousePointer() }

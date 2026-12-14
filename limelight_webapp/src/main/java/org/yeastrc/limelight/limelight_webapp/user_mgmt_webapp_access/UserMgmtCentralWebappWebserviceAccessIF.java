@@ -32,12 +32,17 @@ public interface UserMgmtCentralWebappWebserviceAccessIF {
 	void init( UserMgmtEmbed_SQL_Connection_Provider_IF userMgmtEmbed_SQL_Connection_Provider );
 
 	/**
-	 * @param userMgmtSessionKeyAliveRequest
+	 * Max password length, in UTF-8 bytes, when setting a password (create, change, reset). Not used for login.
 	 * @return
-	 * @throws Exception
 	 */
-	UserMgmtSessionKeyAliveResponse sessionKeyAlive(
-			UserMgmtSessionKeyAliveWebserviceRequest userMgmtSessionKeyAliveRequest) throws Exception;
+	int getMaxPasswordLength_UTF8_Bytes();
+
+	/**
+	 * Is the password longer, in UTF-8 bytes, than getMaxPasswordLength_UTF8_Bytes(). For setting a password only, never for login.
+	 * @param password
+	 * @return
+	 */
+	boolean isPasswordTooLong_UTF8_Bytes( String password );
 
 	/**
 	 * @param userMgmtCreateAccountRequest
@@ -84,6 +89,17 @@ public interface UserMgmtCentralWebappWebserviceAccessIF {
 	 */
 	UserMgmtGetAccountEnabledResponse getAccountEnabled(
 			UserMgmtGetAccountEnabledRequest userMgmtGetAccountEnabledRequest) throws Exception;
+
+	/**
+	 * For the re-check of the account enabled flag (UserMgmt_UserEnabled_RecheckCache) only.
+	 * 
+	 * @param userMgmtGetAccountEnabledRequest
+	 * @param totalTimeoutMillis - total time allowed for the call when User Mgmt is a separate webapp
+	 * @return
+	 * @throws Exception
+	 */
+	UserMgmtGetAccountEnabledResponse getAccountEnabled_ForRecheck(
+			UserMgmtGetAccountEnabledRequest userMgmtGetAccountEnabledRequest, int totalTimeoutMillis) throws Exception;
 
 	/**
 	 * @param userMgmtManageAccountRequest

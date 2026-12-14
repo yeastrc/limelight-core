@@ -19,8 +19,8 @@ package org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.user_account_pag
 
 import java.util.List;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.slf4j.LoggerFactory;
 import org.apache.commons.lang3.StringUtils;
@@ -37,6 +37,7 @@ import org.yeastrc.limelight.limelight_webapp.constants.ConfigSystemsKeysConstan
 import org.yeastrc.limelight.limelight_webapp.dao.ConfigSystemDAO_IF;
 import org.yeastrc.limelight.limelight_webapp.dao.UserDAO_IF;
 import org.yeastrc.limelight.limelight_webapp.dao.UserForgotPasswordTrackingDAO_IF;
+import org.yeastrc.limelight.limelight_webapp.db_dto.UserDTO;
 import org.yeastrc.limelight.limelight_webapp.db_dto.UserForgotPasswordTrackingDTO;
 import org.yeastrc.limelight.limelight_webapp.exceptions.LimelightInternalErrorException;
 import org.yeastrc.limelight.limelight_webapp.exceptions.LimelightWebappConfigException;
@@ -53,6 +54,7 @@ import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtGe
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtGetUserDataResponse;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtSearchUserDataRequest;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtSearchUserDataResponse;
+import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmt_ConnectorCallFailure_UserMessages;
 import org.yeastrc.limelight.limelight_webapp.web_utils.GenerateRandomStringForCodeIF;
 import org.yeastrc.limelight.limelight_webapp.web_utils.MarshalObjectToJSON;
 
@@ -111,12 +113,12 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 					AA_UserAccount_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ PATH_OF_CURRENT_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 	//	@RequestMapping( 
 	//			path = AA_RestWSControllerPaths_Constants.,
 	//			method = RequestMethod.POST,
-	//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+	//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
 	public @ResponseBody ResponseEntity<byte[]>  webserviceMethod(
 
@@ -130,7 +132,19 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 
 			WebserviceRequest webserviceRequest = unmarshal_RestRequest_JSON_ToObject.getObjectFromJSONByteArray( postBody, WebserviceRequest.class ); 
 
-			WebserviceResult webserviceResult = userLogin( webserviceRequest, remoteIP, httpServletRequest );
+			WebserviceResult webserviceResult = null;
+			try {
+				webserviceResult = userLogin( webserviceRequest, remoteIP, httpServletRequest );
+
+			} catch ( Exception e ) {
+				if ( UserMgmt_ConnectorCallFailure_UserMessages.getConnectorCallFailure_LogIfFound( e, "forgot password" ) == null ) {
+					throw e;
+				}
+				//  A call to User Mgmt (all read only here) failed: message for the user
+				webserviceResult = new WebserviceResult();
+				webserviceResult.setStatus(false);
+				webserviceResult.userMgmtFailure_UserMessage = UserMgmt_ConnectorCallFailure_UserMessages.getMessage_ReadOnly();
+			}
 			
 			byte[] responseAsJSON = marshalObjectToJSON.getJSONByteArray( webserviceResult );
 
@@ -175,6 +189,9 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 			throw new Limelight_WS_BadRequest_InvalidParameter_Exception();
 		}
 		
+		//  For log messages: which kind was submitted, not the value
+		final String submittedKind_ForLog = StringUtils.isNotEmpty( username ) ? "username" : "email";
+		
 		try {
 			UserMgmtSearchUserDataResponse userMgmtSearchUserDataResponse = null;
 			// Make sure this username exists!		
@@ -185,14 +202,14 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 				userMgmtSearchUserDataResponse = 
 						userMgmtCentralWebappWebserviceAccess.searchUserDataByUsernameExactMatchNoUserSession( userMgmtSearchUserDataRequest );
 				if ( ! userMgmtSearchUserDataResponse.isSuccess() ) {
-					String msg = "Failed to look up username: " + username;
+					String msg = "Failed to look up the submitted username";
 					log.error( msg );
 					throw new LimelightInternalErrorException(msg);
 				}
 				if ( userMgmtSearchUserDataResponse.getUserIdList() != null
 						&& userMgmtSearchUserDataResponse.getUserIdList().size() > 1 ) {
 					//  More than 1 user id returned.  Should not happen
-					String msg = "More than one user mgmt user id returned for searching for exact match for username: " + username;
+					String msg = "More than one user mgmt user id returned for searching for exact match for the submitted username";
 					log.error( msg );
 					throw new LimelightInternalErrorException(msg);
 				}
@@ -203,22 +220,28 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 				userMgmtSearchUserDataResponse = 
 						userMgmtCentralWebappWebserviceAccess.searchUserDataByEmailExactMatchNoUserSession( userMgmtSearchUserDataRequest );
 				if ( ! userMgmtSearchUserDataResponse.isSuccess() ) {
-					String msg = "Failed to look up email: " + email;
+					String msg = "Failed to look up the submitted email";
 					log.error( msg );
 					throw new LimelightInternalErrorException(msg);
 				}
 				if ( userMgmtSearchUserDataResponse.getUserIdList() != null
 						&& userMgmtSearchUserDataResponse.getUserIdList().size() > 1 ) {
 					//  More than 1 user id returned.  Should not happen
-					String msg = "More than one user mgmt user id returned for searching for exact match for email: " + email;
+					String msg = "More than one user mgmt user id returned for searching for exact match for the submitted email";
 					log.error( msg );
 					throw new LimelightInternalErrorException(msg);
 				}
 			}
+			//  Do NOT reveal whether an account exists:  when the username or email is not found (or is not a user of
+			//  this Limelight), return exactly what a successful request returns (status true) and send no email.
+			//  Known limit, accepted for now:  a found account takes longer (it sends an email), so the response time
+			//  can still hint at whether an account exists.
+
 			List<Integer> userMgmtUserIdListFromSearch = userMgmtSearchUserDataResponse.getUserIdList();
 			if ( userMgmtUserIdListFromSearch == null || userMgmtUserIdListFromSearch.isEmpty() ) {
 				//  username or email not found
-				webserviceResult.setInvalidUsernameOrEmail(true);
+				log.info( "Reset Password: No account found so NO email sent.  From webserviceRequest: submitted " + submittedKind_ForLog );
+				webserviceResult.setStatus(true);  //  Same response as success
 				return webserviceResult;  //  Early Exit
 			}
 			// User Mgmt user Id
@@ -228,7 +251,8 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 			Integer userId = userDAO.getIdForUserMgmtUserId( userMgmtUserIdFromSearch );
 			if ( userId == null ) {
 				//  No Limelight Auth User Id for userMgmtUserIdFromSearch for username or email found
-				webserviceResult.setInvalidUsernameOrEmail(true);
+				log.info( "Reset Password: Account found in User Mgmt but is not a user of this Limelight so NO email sent.  From webserviceRequest: submitted " + submittedKind_ForLog + ".  User Mgmt user id: " + userMgmtUserIdFromSearch );
+				webserviceResult.setStatus(true);  //  Same response as success
 				return webserviceResult;  //  Early Exit
 			}
 			//  Get full user data
@@ -240,6 +264,24 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 				String msg = "Failed to get Full user data from User Mgmt Webapp for user id: " + userMgmtUserIdFromSearch;
 				log.error( msg );
 				throw new LimelightInternalErrorException(msg);
+			}
+			{
+				//  Disabled user (in User Mgmt or in this Limelight):  no code and no email, same response as success
+
+				boolean userDisabled = false;
+				if ( ! userMgmtGetUserDataResponse.isEnabled() ) {
+					userDisabled = true;
+				} else {
+					UserDTO userDTO = userDAO.getForId( userId );
+					if ( userDTO == null || ( ! userDTO.isEnabledAppSpecific() ) ) {
+						userDisabled = true;
+					}
+				}
+				if ( userDisabled ) {
+					log.info( "Reset Password: account disabled, no code and no email.  Limelight user id: " + userId );
+					webserviceResult.setStatus(true);  //  Same response as success
+					return webserviceResult;  //  Early Exit
+				}
 			}
 			String authCode = generateSaveForgotPasswordCode( userId, submitIP );
 			// Generate and send the email to the user.
@@ -257,12 +299,12 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 				}
 	        
 	        } catch (Exception e) {
-	        	log.error( "resetPasswordGetEmailService: Exception: user email: " + userMgmtGetUserDataResponse.getEmail(), e );
+	        	log.error( "resetPasswordGetEmailService: Exception sending the reset email.  Limelight user id: " + userId, e );
 	        	return webserviceResult;  //  Early Exit
 	        }
 	        webserviceResult.setStatus(true);
 
-	        log.info( "Reset Password Send Email SUCCESSFUL!!!  From webserviceRequest: username: " + webserviceRequest.getUsername() + ", email: " + webserviceRequest.getEmail() );
+	        log.info( "Reset Password Send Email SUCCESSFUL!!!  From webserviceRequest: submitted " + submittedKind_ForLog + ".  Limelight user id: " + userId );
 
 			return webserviceResult;
 		} catch ( Limelight_WS_ErrorResponse_Base_Exception e ) {
@@ -271,7 +313,6 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 			throw e;
 		}
 //		webserviceResult.setStatus( true );
-//		log.info( "Reset Password Send Email SUCCESSFUL!!! username: " + webserviceRequest.getUsername() + ", email: " + webserviceRequest.getEmail() );
 //
 //		return webserviceResult;
 	}
@@ -294,7 +335,7 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 
 			userForgotPasswordTrackingDAO.save( item );
 			
-			userForgotPasswordTrackingDAO.updateCodeReplacedByNewer( item.getId(), true /* codeReplacedByNewer */ );
+			userForgotPasswordTrackingDAO.updateCodeReplacedByNewer( item.getId(), authUserId, true /* codeReplacedByNewer */ );
 
 			return forgotPasswordTrackingCode;
 			
@@ -386,19 +427,17 @@ public class User_ResetPassword_Gen_Email_RestWebserviceController {
 	public static class WebserviceResult {
 
 		private boolean status = false;
-		
-		private boolean invalidUsernameOrEmail = false;
-
-		public boolean isInvalidUsernameOrEmail() {
-			return invalidUsernameOrEmail;
-		}
-
-		public void setInvalidUsernameOrEmail(boolean invalidUsernameOrEmail) {
-			this.invalidUsernameOrEmail = invalidUsernameOrEmail;
-		}
+		/**
+		 * A call to User Mgmt failed: the message for the user
+		 */
+		private String userMgmtFailure_UserMessage;
 
 		public boolean isStatus() {
 			return status;
+		}
+
+		public String getUserMgmtFailure_UserMessage() {
+			return userMgmtFailure_UserMessage;
 		}
 
 		public void setStatus(boolean status) {

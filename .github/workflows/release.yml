@@ -3,8 +3,6 @@ name: Release Workflow
 on:
   release:
     types: [released]
-    tags:
-      - 'v*'
 
 env:
   DOCKER_REPO_WEBAPP: "mriffle/limelight-webapp"
@@ -14,18 +12,23 @@ env:
   QUAY_REPO_REGISTRY: "quay.io"
 
 jobs:
-  dockerhub:
+  build_and_deploy:
 
     runs-on: ubuntu-latest
 
     env:
       LIMELIGHT_RELEASE_TAG: ${{ github.event.release.tag_name }}
-      
+
     steps:
     - name: Checkout
-      uses: actions/checkout@v2
-    - name: Run build in Docker container	    
-      uses: docker://mriffle/build-limelight:latest
+      uses: actions/checkout@v7
+    - name: Verify Gradle sees both JDKs (8 and 25)
+      uses: docker://ghcr.io/yeastrc/limelight-build-docker:latest
+      with:
+        entrypoint: ./limelight_submit_import/gradlew
+        args: -p limelight_submit_import -q javaToolchains
+    - name: Run build in Docker container
+      uses: docker://ghcr.io/yeastrc/limelight-build-docker:latest
       with:
         entrypoint: ant
         args: -f ant__build_all_limelight.xml
@@ -35,75 +38,68 @@ jobs:
         cp deploy/limelightRunImporter.jar docker/importer/
         cp deploy/limelight_FeatureDetection_Run_Import.jar docker/importer/
         cp deploy/limelight.war docker/webapp/
+        cp -r deploy/tomcat_lib_jars docker/webapp/
         cp deploy/limelightSubmitImport.jar docker/submit-import/
     - name: Login to DockerHub
-      uses: docker/login-action@v1 
+      uses: docker/login-action@v4
       with:
         username: ${{ secrets.DOCKER_USER }}
         password: ${{ secrets.DOCKER_PASSWORD }}
     - name: Login to quay.io
-      uses: docker/login-action@v1
+      uses: docker/login-action@v4
       with:
         registry: ${{ env.QUAY_REPO_REGISTRY }}
         username: ${{ secrets.QUAY_USER }}
         password: ${{ secrets.QUAY_PASSWORD }}
     - name: Docker meta for webapp
       id: meta_webapp
-      uses: docker/metadata-action@v3
+      uses: docker/metadata-action@v6
       with:
         images: |
           ${{ env.DOCKER_REPO_WEBAPP }}
         tags: |
-          type=semver,pattern={{version}}
-          type=semver,pattern={{major}}
+          type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
+          type=semver,pattern={{major}},value=${{ github.event.release.tag_name }}
     - name: Build and push webapp
       id: docker_build_webapp
-      uses: docker/build-push-action@v2
+      uses: docker/build-push-action@v7
       with:
         context: docker/webapp
         push: true
         tags: ${{ steps.meta_webapp.outputs.tags }}
     - name: Docker meta for importer
       id: meta_importer
-      uses: docker/metadata-action@v3
+      uses: docker/metadata-action@v6
       with:
         images: |
           ${{ env.DOCKER_REPO_IMPORTER }}
         tags: |
-          type=semver,pattern={{version}}
-          type=semver,pattern={{major}}
+          type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
+          type=semver,pattern={{major}},value=${{ github.event.release.tag_name }}
     - name: Build and push importer
       id: docker_build_importer
-      uses: docker/build-push-action@v2
+      uses: docker/build-push-action@v7
       with:
         context: docker/importer
         push: true
         tags: ${{ steps.meta_importer.outputs.tags }}
     - name: Docker meta for submit import
       id: meta_submit_import
-      uses: docker/metadata-action@v3
+      uses: docker/metadata-action@v6
       with:
         images: |
           ${{ env.DOCKER_REPO_SUBMIT_IMPORT }}
           ${{ env.QUAY_REPO_REGISTRY }}/${{ env.QUAY_REPO_SUBMIT_IMPORT }}
         tags: |
-          type=semver,pattern={{version}}
-          type=semver,pattern={{major}}
+          type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
+          type=semver,pattern={{major}},value=${{ github.event.release.tag_name }}
     - name: Build and push submit importer
       id: docker_build_submit_import
-      uses: docker/build-push-action@v2
+      uses: docker/build-push-action@v7
       with:
         context: docker/submit-import
         push: true
         tags: ${{ steps.meta_submit_import.outputs.tags }}
-
-  github_deploy:
-
-    runs-on: ubuntu-latest
-
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v2
     - name: Create docker-compose archive
       run: |
         tar -cvzf ./docker-compose-files.tgz docker-compose.yml docker-compose-custom-data.yml database_scripts/install/* database_scripts/version_upgrades/* docker/env-sample
@@ -114,7 +110,7 @@ jobs:
         repo_token: ${{ secrets.GITHUB_TOKEN }}
         file: ./docker-compose-files.tgz
         asset_name: docker-compose-files.tgz
-        tag: ${{ github.ref }}
+        tag: ${{ github.event.release.tag_name }}
         overwrite: true
         body: ""
     - name: Upload docker-compose zip to github release
@@ -123,5 +119,13 @@ jobs:
         repo_token: ${{ secrets.GITHUB_TOKEN }}
         file: ./docker-compose-files.zip
         asset_name: docker-compose-files.zip
-        tag: ${{ github.ref }}
+        tag: ${{ github.event.release.tag_name }}
+        overwrite: true
+    - name: Upload limelightSubmitImport.jar to github release
+      uses: svenstaro/upload-release-action@v2
+      with:
+        repo_token: ${{ secrets.GITHUB_TOKEN }}
+        file: ./deploy/limelightSubmitImport.jar
+        asset_name: limelightSubmitImport.jar
+        tag: ${{ github.event.release.tag_name }}
         overwrite: true

@@ -57,7 +57,7 @@
 		
 	<div id="project_search_outer_container" style="margin-left: 10px; margin-top: 5px;">
 		<div id="project_link_container" style="display: none">
-			<a  id="project_title_link" href=""  target="_blank" >From Project: <span id="project_title_span"></span></a>
+			<a  id="project_title_link" href=""  target="_blank" rel="noopener noreferrer" >From Project: <span id="project_title_span"></span></a>
 		</div>
 		
 		<div id="search_name_container" style="display: none;">
@@ -84,7 +84,7 @@
   
   	<script type="text/javascript" src="static/js/libs/jquery-ui.min.js"></script>
   
-  <script type="text/javascript" src="static/js_generated_bundles/data_pages/lorikeetSpectrumViewPage_Root-bundle.js?x=${ cacheBustValue }"></script>
+  <script type="text/javascript" src="static/js_generated_bundles/data_pages/lorikeetSpectrumViewer_OwnPage_Root-bundle.js?x=${ cacheBustValue }"></script>
 
 </body>
 </html>

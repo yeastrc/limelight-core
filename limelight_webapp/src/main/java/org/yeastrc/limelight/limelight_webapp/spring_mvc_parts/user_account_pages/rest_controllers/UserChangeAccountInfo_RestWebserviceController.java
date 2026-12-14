@@ -17,8 +17,8 @@
  */
 package org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.user_account_pages.rest_controllers;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.slf4j.LoggerFactory;
 import org.slf4j.Logger;
@@ -48,6 +48,8 @@ import org.yeastrc.limelight.limelight_webapp.user_session_management.UserSessio
 import org.yeastrc.limelight.limelight_webapp.user_session_management.UserSessionManager;
 import org.yeastrc.limelight.limelight_webapp.web_utils.MarshalObjectToJSON;
 import org.yeastrc.limelight.limelight_webapp.webservice_sync_tracking.Validate_WebserviceSyncTracking_CodeIF;
+import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmt_ConnectorCallFailure_UserMessages;
+import org.yeastrc.user_mgmt_central.user_mgmt_central__embed_code.UserMgmtConnectorCallFailure_IF;
 
 /**
  * 
@@ -96,12 +98,12 @@ public class UserChangeAccountInfo_RestWebserviceController {
 					AA_UserAccount_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ AA_UserAccount_RestWSControllerPaths_Constants.USER_CHANGE_ACCOUNT_INFO_REST_WEBSERVICE_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 	//	@RequestMapping( 
 	//			path = AA_RestWSControllerPaths_Constants.,
 	//			method = RequestMethod.POST,
-	//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+	//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
 	public @ResponseBody ResponseEntity<byte[]>  webserviceMethod(
 
@@ -180,16 +182,15 @@ public class UserChangeAccountInfo_RestWebserviceController {
 			throw new Limelight_WS_BadRequest_InvalidParameter_Exception();
 		}
 
-		if ( webserviceRequest.password != null
-				&& webserviceRequest.password.length() > FieldLengthConstants.PASSWORD_MAX_LENGTH ) {
-			log.warn( " password too long: length: " + webserviceRequest.username.length() );
-			throw new Limelight_WS_BadRequest_InvalidParameter_Exception();
-		}
+		//  No length check on oldPassword or currentPassword.  They are only verified against the existing password, like login.
 
-		if ( webserviceRequest.oldPassword != null
-				&& webserviceRequest.oldPassword.length() > FieldLengthConstants.PASSWORD_MAX_LENGTH ) {
-			log.warn( " oldPassword too long: length: " + webserviceRequest.oldPassword.length() );
-			throw new Limelight_WS_BadRequest_InvalidParameter_Exception();
+		if ( webserviceRequest.password != null
+				&& userMgmtCentralWebappWebserviceAccess.isPasswordTooLong_UTF8_Bytes( webserviceRequest.password ) ) {
+			log.warn( " password too long: length (characters): " + webserviceRequest.password.length() );
+			WebserviceResult webserviceResult = new WebserviceResult();
+			webserviceResult.setStatus(false);
+			webserviceResult.setPasswordTooLong(true);
+			return webserviceResult; //  EARLY EXIT
 		}
 
 		UserSession userSession =
@@ -204,7 +205,9 @@ public class UserChangeAccountInfo_RestWebserviceController {
 			
 			UserMgmtManageAccountRequest userMgmtManageAccountRequest = new UserMgmtManageAccountRequest();
 
-			userMgmtManageAccountRequest.setSessionKey( userSession.getUserMgmtSessionKey() );
+			userMgmtManageAccountRequest.setUserMgmtUserId( userSession.getUserMgmtUserId() );
+			//  Required by User Mgmt when the email changes
+			userMgmtManageAccountRequest.setCurrentPassword( webserviceRequest.currentPassword );
 			
 			UserSessionBuilder userSessionBuilderNewSession =
 					UserSessionBuilder.getBuilder()
@@ -231,25 +234,34 @@ public class UserChangeAccountInfo_RestWebserviceController {
 				updateMainAcctData = true;
 			}
 			if ( updateMainAcctData ) {
-				UserMgmtManageAccountResponse userMgmtManageAccountResponse =
-						userMgmtCentralWebappWebserviceAccess.
-						manageUserData( userMgmtManageAccountRequest );
+				UserMgmtManageAccountResponse userMgmtManageAccountResponse = null;
+				try {
+					userMgmtManageAccountResponse =
+							userMgmtCentralWebappWebserviceAccess.
+							manageUserData( userMgmtManageAccountRequest );
+				} catch ( Exception e ) {
+					if ( userMgmtCallFailed_SetMessage( e, webserviceResult ) ) {
+						return webserviceResult; // EARLY RETURN
+					}
+					throw e;
+				}
 				
 				if ( ! userMgmtManageAccountResponse.isSuccess() ) {
 					
-					if ( userMgmtManageAccountResponse.isSessionKeyNotValid() ) {
-						
-						//  No User session In User Mgmt
-						
-						//  Invalidate session
-						userSessionManager.invalidateUserSession( httpServletRequest, httpServletResponse );
-						
-						//  Return HTTP status so JS reloads page and user logs back in, creating new session in User Mgmt
-						throw new Limelight_WS_AuthError_Unauthorized_Exception();
+					if ( userMgmtManageAccountResponse.isUserDisabled() ) {
+						userDisabled_InvalidateSession_Throw401( userSession, httpServletRequest, httpServletResponse );
+					}
+					if ( userMgmtManageAccountResponse.isUserIdNotFound() ) {
+						userIdNotFound_InvalidateSession_Throw401( userSession, httpServletRequest, httpServletResponse );
 					}
 					
 					webserviceResult.setStatus(false);
-					
+					if ( userMgmtManageAccountResponse.isCurrentPasswordRequired() ) {
+						webserviceResult.setCurrentPasswordRequired(true);
+					}
+					if ( userMgmtManageAccountResponse.isCurrentPasswordInvalid() ) {
+						webserviceResult.setCurrentPasswordInvalid(true);
+					}
 					if ( userMgmtManageAccountResponse.isDuplicateEmail() ) {
 						webserviceResult.setEmailValueAlreadyExists(true);
 					}
@@ -285,28 +297,40 @@ public class UserChangeAccountInfo_RestWebserviceController {
 
 				UserMgmtManageAccountRequest userMgmtManageAccountRequest = new UserMgmtManageAccountRequest();
 
-				userMgmtManageAccountRequest.setSessionKey( userSession.getUserMgmtSessionKey() );
+				userMgmtManageAccountRequest.setUserMgmtUserId( userSession.getUserMgmtUserId() );
+				//  Required by User Mgmt when the username changes
+				userMgmtManageAccountRequest.setCurrentPassword( webserviceRequest.currentPassword );
 
 				userMgmtManageAccountRequest.setUsername( webserviceRequest.username );
 				
-				UserMgmtManageAccountResponse userMgmtManageAccountResponse =
-						userMgmtCentralWebappWebserviceAccess.
-						manageUserData( userMgmtManageAccountRequest );
+				UserMgmtManageAccountResponse userMgmtManageAccountResponse = null;
+				try {
+					userMgmtManageAccountResponse =
+							userMgmtCentralWebappWebserviceAccess.
+							manageUserData( userMgmtManageAccountRequest );
+				} catch ( Exception e ) {
+					if ( userMgmtCallFailed_SetMessage( e, webserviceResult ) ) {
+						return webserviceResult; // EARLY RETURN
+					}
+					throw e;
+				}
 				
 				if ( ! userMgmtManageAccountResponse.isSuccess() ) {
 
-					if ( userMgmtManageAccountResponse.isSessionKeyNotValid() ) {
-						
-						//  No User session In User Mgmt
-						
-						//  Invalidate session
-						userSessionManager.invalidateUserSession( httpServletRequest, httpServletResponse );
-						
-						//  Return HTTP status so JS reloads page and user logs back in, creating new session in User Mgmt
-						throw new Limelight_WS_AuthError_Unauthorized_Exception();
+					if ( userMgmtManageAccountResponse.isUserDisabled() ) {
+						userDisabled_InvalidateSession_Throw401( userSession, httpServletRequest, httpServletResponse );
+					}
+					if ( userMgmtManageAccountResponse.isUserIdNotFound() ) {
+						userIdNotFound_InvalidateSession_Throw401( userSession, httpServletRequest, httpServletResponse );
 					}
 					
 					webserviceResult.setStatus(false);
+					if ( userMgmtManageAccountResponse.isCurrentPasswordRequired() ) {
+						webserviceResult.setCurrentPasswordRequired(true);
+					}
+					if ( userMgmtManageAccountResponse.isCurrentPasswordInvalid() ) {
+						webserviceResult.setCurrentPasswordInvalid(true);
+					}
 					if ( userMgmtManageAccountResponse.isDuplicateUsername() ) {
 						webserviceResult.setUsernameValueAlreadyExists(true);
 					}
@@ -336,32 +360,41 @@ public class UserChangeAccountInfo_RestWebserviceController {
 				//  Update password value if in request
 				UserMgmtChangePasswordRequest userMgmtChangePasswordRequest = new UserMgmtChangePasswordRequest();
 
-				userMgmtChangePasswordRequest.setSessionKey( userSession.getUserMgmtSessionKey() );
+				userMgmtChangePasswordRequest.setUserMgmtUserId( userSession.getUserMgmtUserId() );
 
 				userMgmtChangePasswordRequest.setOldPassword( webserviceRequest.oldPassword );
 				userMgmtChangePasswordRequest.setNewPassword( webserviceRequest.password );
 				userMgmtChangePasswordRequest.setUserRemoteIP( httpServletRequest.getRemoteAddr() );
 
-				UserMgmtChangePasswordResponse userMgmtChangePasswordResponse = 
-						userMgmtCentralWebappWebserviceAccess.changePassword( userMgmtChangePasswordRequest );
+				UserMgmtChangePasswordResponse userMgmtChangePasswordResponse = null;
+				try {
+					userMgmtChangePasswordResponse =
+							userMgmtCentralWebappWebserviceAccess.changePassword( userMgmtChangePasswordRequest );
+				} catch ( Exception e ) {
+					if ( userMgmtCallFailed_SetMessage( e, webserviceResult ) ) {
+						return webserviceResult; // EARLY RETURN
+					}
+					throw e;
+				}
 
 				if ( ! userMgmtChangePasswordResponse.isSuccess() ) {
 
-					if ( userMgmtChangePasswordResponse.isSessionKeyNotValid() ) {
-						
-						//  No User session In User Mgmt
-						
-						//  Invalidate session
-						userSessionManager.invalidateUserSession( httpServletRequest, httpServletResponse );
-						
-						//  Return HTTP status so JS reloads page and user logs back in, creating new session in User Mgmt
-						throw new Limelight_WS_AuthError_Unauthorized_Exception();
+					if ( userMgmtChangePasswordResponse.isUserDisabled() ) {
+						userDisabled_InvalidateSession_Throw401( userSession, httpServletRequest, httpServletResponse );
+					}
+					if ( userMgmtChangePasswordResponse.isUserIdNotFound() ) {
+						userIdNotFound_InvalidateSession_Throw401( userSession, httpServletRequest, httpServletResponse );
 					}
 					
 					webserviceResult.setStatus(false);
 					if ( userMgmtChangePasswordResponse.isOldPasswordNotValid() ) {
 						webserviceResult.setStatus(false);
 						webserviceResult.setOldPasswordInvalid(true);
+						return webserviceResult; //  EARLY EXIT
+					}
+					if ( userMgmtChangePasswordResponse.isPasswordTooLong() ) {
+						webserviceResult.setStatus(false);
+						webserviceResult.setPasswordTooLong(true);
 						return webserviceResult; //  EARLY EXIT
 					}
 					throw new Limelight_WS_InternalServerError_Exception();
@@ -377,12 +410,57 @@ public class UserChangeAccountInfo_RestWebserviceController {
 		//    				log.info( "webserviceResponse.isPasswordInvalid(): " + webserviceResponse.isPasswordInvalid() );
 		//    				log.info( "webserviceResponse.isUserDisabled(): " + webserviceResponse.isUserDisabled() );
 		//    				log.info( "webserviceResponse.isUsernameNotFound(): " + webserviceResponse.isUsernameNotFound() );
-		//    				log.info( "webserviceResponse.getSessionKey(): " + webserviceResponse.getSessionKey() );
 		//    				log.info( "webserviceResponse.getUserId(): " + webserviceResponse.getUserId() );
 		//    				log.info( "webserviceResponse.getErrorMessage(): " + webserviceResponse.getErrorMessage() );
 
 
 		return webserviceResult;
+	}
+
+	
+	/**
+	 * The call to User Mgmt threw.  If the connector call failed: set status false and the message for the user.
+	 * 
+	 * @return true if the message was set: return webserviceResult.  false: rethrow (embedded mode or another error)
+	 */
+	private boolean userMgmtCallFailed_SetMessage( Exception e, WebserviceResult webserviceResult ) {
+
+		UserMgmtConnectorCallFailure_IF connectorCallFailure =
+				UserMgmt_ConnectorCallFailure_UserMessages.getConnectorCallFailure_LogIfFound( e, "change account info" );
+		if ( connectorCallFailure == null ) {
+			return false;
+		}
+		webserviceResult.setStatus(false);
+		webserviceResult.setUserMgmtFailure_UserMessage( UserMgmt_ConnectorCallFailure_UserMessages.getMessage_Change( connectorCallFailure ) );
+		return true;
+	}
+
+	/**
+	 * User Mgmt refused the change because the user is disabled: end the session and return 401,
+	 * so the page reloads and goes to the sign in page
+	 */
+	private void userDisabled_InvalidateSession_Throw401( UserSession userSession, HttpServletRequest httpServletRequest, HttpServletResponse httpServletResponse ) {
+
+		log.info( "User Account Update: User is disabled in User Mgmt.  Ending the session.  Limelight user id: " + userSession.getUserId() );
+
+		userSessionManager.invalidateUserSession( httpServletRequest, httpServletResponse );
+
+		throw new Limelight_WS_AuthError_Unauthorized_Exception();
+	}
+
+	
+	/**
+	 * User Mgmt did not find the user id in the session: end the session and return 401,
+	 * so the page reloads and goes to the sign in page
+	 */
+	private void userIdNotFound_InvalidateSession_Throw401( UserSession userSession, HttpServletRequest httpServletRequest, HttpServletResponse httpServletResponse ) {
+
+		log.error( "User Account Update: User Mgmt user id not found in User Mgmt.  Ending the session.  Limelight user id: " + userSession.getUserId()
+				+ ", User Mgmt user id: " + userSession.getUserMgmtUserId() );
+
+		userSessionManager.invalidateUserSession( httpServletRequest, httpServletResponse );
+
+		throw new Limelight_WS_AuthError_Unauthorized_Exception();
 	}
 
 
@@ -395,6 +473,10 @@ public class UserChangeAccountInfo_RestWebserviceController {
 		private String username;
 		private String password;
 		private String oldPassword;
+		/**
+		 * Required to change email or username
+		 */
+		private String currentPassword;
 		
 		public String getFirstName() {
 			return firstName;
@@ -432,6 +514,12 @@ public class UserChangeAccountInfo_RestWebserviceController {
 		public void setOldPassword(String oldPassword) {
 			this.oldPassword = oldPassword;
 		}
+		public String getCurrentPassword() {
+			return currentPassword;
+		}
+		public void setCurrentPassword(String currentPassword) {
+			this.currentPassword = currentPassword;
+		}
 		public String getOrganization() {
 			return organization;
 		}
@@ -447,7 +535,20 @@ public class UserChangeAccountInfo_RestWebserviceController {
 		private boolean emailValueAlreadyExists;
 		private boolean usernameValueAlreadyExists;
 		private boolean oldPasswordInvalid;
+		private boolean passwordTooLong;
+		private boolean currentPasswordRequired;
+		private boolean currentPasswordInvalid;
+		/**
+		 * The call to User Mgmt failed: the message for the user
+		 */
+		private String userMgmtFailure_UserMessage;
 		
+		public String getUserMgmtFailure_UserMessage() {
+			return userMgmtFailure_UserMessage;
+		}
+		public void setUserMgmtFailure_UserMessage(String userMgmtFailure_UserMessage) {
+			this.userMgmtFailure_UserMessage = userMgmtFailure_UserMessage;
+		}
 		public boolean isStatus() {
 			return status;
 		}
@@ -471,6 +572,24 @@ public class UserChangeAccountInfo_RestWebserviceController {
 		}
 		public void setOldPasswordInvalid(boolean oldPasswordInvalid) {
 			this.oldPasswordInvalid = oldPasswordInvalid;
+		}
+		public boolean isPasswordTooLong() {
+			return passwordTooLong;
+		}
+		public void setPasswordTooLong(boolean passwordTooLong) {
+			this.passwordTooLong = passwordTooLong;
+		}
+		public boolean isCurrentPasswordRequired() {
+			return currentPasswordRequired;
+		}
+		public void setCurrentPasswordRequired(boolean currentPasswordRequired) {
+			this.currentPasswordRequired = currentPasswordRequired;
+		}
+		public boolean isCurrentPasswordInvalid() {
+			return currentPasswordInvalid;
+		}
+		public void setCurrentPasswordInvalid(boolean currentPasswordInvalid) {
+			this.currentPasswordInvalid = currentPasswordInvalid;
 		}
 
 	}

@@ -6,7 +6,7 @@
  * 
  * Exported Javascript variable
  * 
- * export { handleAJAXFailure, handleRawAJAXError, handleAJAXError }
+ * export { handleAJAXFailure, handleRawAJAXError, handleAJAXError, handleAJAXError_Reading_ResponseBody_Failed }
  * 
  */
 
@@ -32,6 +32,10 @@ const AJAX_RESPONSE_INVALID_SEARCH_LIST_ACROSS_PROJECTS_STATUS_CODE = 403;
 
 const INVALID_SEARCH_LIST_NOT_IN_DB_TEXT = "invalid_search_list_not_in_db_text";
 const INVALID_SEARCH_LIST_NOT_IN_DB_STATUS_CODE = 400;
+
+//  A call from the server to the account service (User Mgmt) failed.  Server: WebServiceErrorMessageConstants.USER_MGMT_UNAVAILABLE_TEXT
+const AJAX_RESPONSE_USER_MGMT_UNAVAILABLE_TEXT = "user_mgmt_unavailable";
+const AJAX_RESPONSE_USER_MGMT_UNAVAILABLE_STATUS_CODE = 503;
 
 const AJAX_RESPONSE_INVALID_PARAMETER_TEXT = "invalid_parameter";
 const AJAX_RESPONSE_INVALID_PARAMETER_STATUS_CODE = 400;
@@ -240,6 +244,11 @@ function handleAJAXError(
 		
 		//  jqXHR_responseText is '' or '' to provide a cause
 
+	} else if ( ajaxResponse_StatusCode === AJAX_RESPONSE_USER_MGMT_UNAVAILABLE_STATUS_CODE &&
+			ajaxResponse_ResponseText__From_ResponseBody_JSON === AJAX_RESPONSE_USER_MGMT_UNAVAILABLE_TEXT ) {
+
+		showAjaxErrorMsg( { errorMsg : "The account service is temporarily unavailable.  Please try again in a moment." } );
+
 	} else if ( ajaxResponse_StatusCode === 401 ) {
 		
 		showAjaxErrorMsg( { errorMsg : "401 received, responseText: " + ajaxResponse_ResponseText__From_ResponseBody_JSON  } );
@@ -293,6 +302,53 @@ function handleAJAXError(
 	
 	
 	
+}
+
+
+/////////////////////
+
+//  Handle when the server responded successfully (response.ok is true) but reading the response body failed (response.text() rejected).
+//  Usually the network connection was interrupted while downloading the response.
+//  Caller must only call this for that case.  This is NOT an unexpected HTTP status code from the server.
+
+function handleAJAXError_Reading_ResponseBody_Failed(
+	{
+		fetch_Results_statusCode, rejectReason, url
+	} : {
+		fetch_Results_statusCode: number
+		rejectReason: any
+		url: string
+	}) {
+
+	if ( beforeUnloadEvent_Triggered ) {
+
+		//  Before Unload Event Triggered so skip
+
+		return;  // EARLY RETURN
+	}
+
+	try {
+		const msg = (
+			"Failed to read the response body from the server after the server responded successfully (likely the network connection was interrupted while downloading the response)."
+			+ "  HTTP Status Code: " + fetch_Results_statusCode
+			+ ", Reject Reason from reading the response body: " + rejectReason
+		);
+
+		console.log( msg );
+
+		//  Create error to send to server
+		throw Error( msg );
+
+	} catch( e ) {
+		try {
+			reportWebErrorToServer.reportErrorObjectToServer( { errorException : e, webserviceURL: url } );
+		} catch( e2 ) {
+			console.log("reportWebErrorToServer.reportErrorObjectToServer threw exception:")
+			console.log( e2 );
+		}
+	}
+
+	showAjaxErrorMsg( { errorMsg : "Failed to receive the complete response from the server.  The network connection may have been interrupted.  Please reload the page to try again." } );
 }
 
 
@@ -360,7 +416,8 @@ function showAjaxErrorMsgFromMsg( params: any ) {
 
 //		alert( errorMsg );
 
-		var html = '<div style="position: absolute; background-color: white; z-index: 10000; top:40px; left:40px; width:500px; padding: 10px; border-width: 5px; border-color: red; border-style: solid;" >'
+		var $errorMessageContainer = $(
+			'<div style="position: absolute; background-color: white; z-index: 10000; top:40px; left:40px; width:500px; padding: 10px; border-width: 5px; border-color: red; border-style: solid;" >'
 
 			+ '<h1 style="color: red;">Error accessing server</h1>'
 
@@ -371,14 +428,17 @@ function showAjaxErrorMsgFromMsg( params: any ) {
 
 			+ 'Error Message:<br>'
 
-			+ errorMsg
+			+ '<span class="ajax_error_message_text"></span>'
 
 			+ '<br><br>'
 
-			+ '</div>';
+			+ '</div>'
+		);
 
+		//  Set errorMsg as text, NOT HTML, so any markup in the message (e.g. server response text) is not interpreted as HTML
+		$errorMessageContainer.find( ".ajax_error_message_text" ).text( errorMsg );
 
-		$("body").append( html );
+		$("body").append( $errorMessageContainer );
 
 		window.scroll(0, 0);  // scroll to top left, assuming message is in that corner
 		
@@ -388,4 +448,4 @@ function showAjaxErrorMsgFromMsg( params: any ) {
 	}
 }
 	
-export { handleAJAXFailure, handleRawAJAXError, handleAJAXError }
+export { handleAJAXFailure, handleRawAJAXError, handleAJAXError, handleAJAXError_Reading_ResponseBody_Failed }

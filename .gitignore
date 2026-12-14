@@ -5,6 +5,7 @@
 /deploy/
 /download_zip_file/
 /.idea/
+/.claude/
 
 aa_ant__build_all_limelight_config.properties
 
@@ -44,6 +45,9 @@ hs_err_pid*
 # Eclipse project file
 .project
 
+#  Claude
+**/.claude
+
 # Jekyll/github pages items
 /.jekyll-cache
 /_site
@@ -56,8 +60,8 @@ hs_err_pid*
 
 /.env
 
-# Claude Code local settings
-.claude/settings.local.json
+# Local-only docker compose override (points services at locally-built images)
+/docker-compose.override.yml
 
 # Playwright test results and reports
 **/test-results/

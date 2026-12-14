@@ -24,8 +24,8 @@ import java.net.URL;
 import java.util.List;
 
 import javax.xml.XMLConstants;
-import javax.xml.bind.JAXBContext;
-import javax.xml.bind.Unmarshaller;
+import jakarta.xml.bind.JAXBContext;
+import jakarta.xml.bind.Unmarshaller;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamReader;
 import javax.xml.transform.stream.StreamSource;
@@ -300,7 +300,7 @@ public class ImporterCoreEntryPoint {
 
 			String amazonS3_RegionName = limelightXMLFile_FileContainer.getAws_s3_region();
 
-			if ( StringUtils.isNotEmpty( amazonS3_RegionName ) ) {
+			if ( StringUtils.isEmpty( amazonS3_RegionName ) ) {
 						
 				amazonS3_RegionName = ConfigSystemDAO_Importer.getInstance().getConfigValueForConfigKey( ConfigSystemsKeysSharedConstants.file_import_limelight_xml_scans_AWS_S3_REGION_KEY );
 			}

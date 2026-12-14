@@ -10,9 +10,14 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v7
+    - name: Verify Gradle sees both JDKs (8 and 25)
+      uses: docker://ghcr.io/yeastrc/limelight-build-docker:latest
+      with:
+        entrypoint: ./limelight_submit_import/gradlew
+        args: -p limelight_submit_import -q javaToolchains
     - name: Run build in Docker container	    
-      uses: docker://mriffle/build-limelight:latest
+      uses: docker://ghcr.io/yeastrc/limelight-build-docker:latest
       with:
         entrypoint: ant
         args: -f ant__build_all_limelight.xml

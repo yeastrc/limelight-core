@@ -22,8 +22,8 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.LoggerFactory;
@@ -69,6 +69,7 @@ import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtGe
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtGetUserDataResponse;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtSearchUserDataRequest;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtSearchUserDataResponse;
+import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmt_ConnectorCallFailure_UserMessages;
 import org.yeastrc.limelight.limelight_webapp.user_session_management.UserSession;
 import org.yeastrc.limelight.limelight_webapp.web_utils.GenerateRandomStringForCodeIF;
 import org.yeastrc.limelight.limelight_webapp.web_utils.MarshalObjectToJSON;
@@ -159,12 +160,12 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
 					AA_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ PATH_OF_MAIN_PROCESS_INVITE_REQUEST_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 //	@RequestMapping( 
 //			path = AA_RestWSControllerPaths_Constants.,
 //			method = RequestMethod.POST,
-//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
     public @ResponseBody ResponseEntity<byte[]>  webserviceMethod(
     		
@@ -276,7 +277,6 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
 			} else {
 				//  Process the email
 				UserMgmtSearchUserDataRequest userMgmtSearchUserDataRequest = new UserMgmtSearchUserDataRequest();
-//				userMgmtSearchUserDataRequest.setSessionKey( sessionKey );
 				userMgmtSearchUserDataRequest.setSearchString( invitedPersonEmail );
 				userMgmtSearchUserDataRequest.setSearchStringExactMatch(true);
 				
@@ -284,11 +284,6 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
 						userMgmtCentralWebappWebserviceAccess.searchUserDataByEmail( userMgmtSearchUserDataRequest );
 				
 				if ( ! userMgmtSearchUserDataResponse.isSuccess() ) {
-					if ( userMgmtSearchUserDataResponse.isSessionKeyNotValid() ) {
-						String msg = "Session Key invalid for call to UserMgmtCentralWebappWebserviceAccess.getInstance().searchUserDataByEmail(...)";
-						log.error( msg );
-						throw new LimelightInternalErrorException( msg );
-					}
 					String msg = "call to UserMgmtCentralWebappWebserviceAccess.getInstance().searchUserDataByEmail(...) not successful, invitedPersonEmail: " + invitedPersonEmail;
 					log.error( msg );
 					throw new LimelightInternalErrorException( msg );
@@ -329,6 +324,17 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
     		throw e;
     		
     	} catch ( Exception e ) {
+
+    		if ( UserMgmt_ConnectorCallFailure_UserMessages.getConnectorCallFailure_LogIfFound( e, "invite user to project" ) != null ) {
+    			//  A call to User Mgmt (all read only, before any change here) failed: message for the user
+    			WebserviceResult webserviceResult_UserMgmtFailure = new WebserviceResult();
+    			webserviceResult_UserMgmtFailure.setStatus(false);
+    			webserviceResult_UserMgmtFailure.userMgmtFailure_UserMessage = UserMgmt_ConnectorCallFailure_UserMessages.getMessage_ReadOnly();
+
+    			byte[] responseAsJSON = marshalObjectToJSON.getJSONByteArray( webserviceResult_UserMgmtFailure );
+    			return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body( responseAsJSON );  //  EARLY RETURN
+    		}
+
     		String msg = "Failed in controller: ";
 			log.error( msg, e );
 			throw new Limelight_WS_InternalServerError_Exception();
@@ -356,7 +362,6 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
 		//  Get full user data from User Mgmt
 		
 		UserMgmtGetUserDataRequest userMgmtGetUserDataRequest = new UserMgmtGetUserDataRequest();
-//		userMgmtGetUserDataRequest.setSessionKey(  );
 		userMgmtGetUserDataRequest.setUserId( invitedPerson_UserMgmtUserId_FromEmail );
 		
 		UserMgmtGetUserDataResponse userMgmtGetUserDataResponse = 
@@ -466,7 +471,6 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
 		//  Get full user data
 		
 		UserMgmtGetUserDataRequest userMgmtGetUserDataRequest = new UserMgmtGetUserDataRequest();
-//		userMgmtGetUserDataRequest.setSessionKey(  );
 		userMgmtGetUserDataRequest.setUserId( userMgmtUserId );
 		
 		UserMgmtGetUserDataResponse userMgmtGetUserDataResponse = 
@@ -952,12 +956,12 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
 					AA_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ PATH_OF_SECONDARY_RESEND_INVITE_EMAIL_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 //	@RequestMapping( 
 //			path = AA_RestWSControllerPaths_Constants.,
 //			method = RequestMethod.POST,
-//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
     public @ResponseBody ResponseEntity<byte[]>  resendEmail_webserviceMethod(
     		
@@ -1145,6 +1149,15 @@ public class Project_InviteUser_NewOrExistingUser_RestWebserviceController {
     public static class WebserviceResult {
 
     	private boolean status;
+
+    	/**
+    	 * A call to User Mgmt failed: the message for the user
+    	 */
+    	private String userMgmtFailure_UserMessage;
+
+    	public String getUserMgmtFailure_UserMessage() {
+    		return userMgmtFailure_UserMessage;
+    	}
     	
     	private boolean addedExistingUser;
     	private boolean lastNameNotFoundError;

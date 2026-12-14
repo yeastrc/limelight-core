@@ -27,7 +27,7 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       MYSQL_DATABASE: limelight
   spectr:
-    image: mriffle/spectr:1.5.0
+    image: mriffle/spectr:2
     container_name: limelight-spectr
     restart: always
     environment:
@@ -37,7 +37,7 @@ services:
       - spectr_storage:/data/storage
       - limelight_upload:/data/limelight_upload
   file-object-store:
-    image: mriffle/file-object-store:1
+    image: mriffle/file-object-store:2
     container_name: limelight-file-object-store
     restart: always
     volumes:
@@ -73,9 +73,10 @@ services:
       - feature_detection_finaldir:/data/app/finaldir
       - feature_detection_workdir:/data/app/workdir
   importer:
-    image: mriffle/limelight-importer:7
+    image: mriffle/limelight-importer:8
     container_name: limelight-importer
     restart: always
+    stop_grace_period: 60s
     depends_on:
       - db
     volumes:
@@ -90,9 +91,10 @@ services:
       LIMELIGHT_JAVA_EXECUTE_PARAMS: ${IMPORTER_JAVA_OPTIONS}
       LIMELIGHT_FEATURE_DETECTION_PROGRAM_JAVA_EXECUTE_PARAMS: ${FEATURE_DETECTION_IMPORTER_JAVA_OPTIONS}
   limelight:
-    image: mriffle/limelight-webapp:7
+    image: mriffle/limelight-webapp:8
     container_name: limelight-webapp
     restart: always
+    stop_grace_period: 60s
     depends_on:
       - db
     volumes:
@@ -103,6 +105,16 @@ services:
       LIMELIGHT_MYSQL_USER: ${MYSQL_USER}
       LIMELIGHT_MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       LIMELIGHT_CACHED_WS_RESP_DATA_DIR: /data/limelight_cache
+      LIMELIGHT_SESSION_TIMEOUT_MINUTES: ${LIMELIGHT_SESSION_TIMEOUT_MINUTES:-}
+      LIMELIGHT_SIGNIN_LIMITS_ENABLED: ${LIMELIGHT_SIGNIN_LIMITS_ENABLED:-}
+      LIMELIGHT_SIGNIN_USER_MAX_FAILURES: ${LIMELIGHT_SIGNIN_USER_MAX_FAILURES:-}
+      LIMELIGHT_SIGNIN_USER_WINDOW_MINUTES: ${LIMELIGHT_SIGNIN_USER_WINDOW_MINUTES:-}
+      LIMELIGHT_SIGNIN_USER_BLOCK_MINUTES: ${LIMELIGHT_SIGNIN_USER_BLOCK_MINUTES:-}
+      LIMELIGHT_SIGNIN_RETRY_SECONDS: ${LIMELIGHT_SIGNIN_RETRY_SECONDS:-}
+      LIMELIGHT_SIGNIN_MAX_CONCURRENT: ${LIMELIGHT_SIGNIN_MAX_CONCURRENT:-}
+      LIMELIGHT_SIGNIN_CONCURRENT_WAIT_MILLIS: ${LIMELIGHT_SIGNIN_CONCURRENT_WAIT_MILLIS:-}
+      LIMELIGHT_SIGNIN_ALERT_FAILURES: ${LIMELIGHT_SIGNIN_ALERT_FAILURES:-}
+      LIMELIGHT_SIGNIN_ALERT_WINDOW_MINUTES: ${LIMELIGHT_SIGNIN_ALERT_WINDOW_MINUTES:-}
     ports:
       - 8080:8080
   smtp:

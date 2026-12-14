@@ -17,8 +17,10 @@
  */
 package org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.user_account_pages.rest_controllers;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.slf4j.LoggerFactory;
 import org.apache.commons.lang3.StringUtils;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.yeastrc.limelight.limelight_webapp.access_control.access_control_rest_controller.GetUserSessionActualUserLoggedIn_ForRestControllerIF;
 import org.yeastrc.limelight.limelight_webapp.constants.AuthAccessLevelConstants;
 import org.yeastrc.limelight.limelight_webapp.constants.ConfigSystemsKeysConstants;
+import org.yeastrc.limelight.limelight_webapp.constants.UserSignupConstants;
 import org.yeastrc.limelight.limelight_webapp.constants.FieldLengthConstants;
 import org.yeastrc.limelight.limelight_webapp.dao.ConfigSystemDAO_IF;
 import org.yeastrc.limelight.limelight_webapp.dao.TermsOfServiceTextVersionsDAO_IF;
@@ -56,10 +59,11 @@ import org.yeastrc.limelight.limelight_webapp.user_invite.ValidateUserInviteTrac
 import org.yeastrc.limelight.limelight_webapp.user_invite.ValidateUserInviteTrackingCode.ValidateUserInviteTrackingCodeResult;
 import org.yeastrc.limelight.limelight_webapp.user_invite.ValidateUserInviteTrackingCode.ValidateUserInviteTrackingCodeResult_NotValidReason;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtCentralWebappWebserviceAccessIF;
+import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmt_ConnectorCallFailure_UserMessages;
+import org.yeastrc.user_mgmt_central.user_mgmt_central__embed_code.UserMgmtConnectorCallFailure_IF;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtCreateAccountRequest;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtCreateAccountResponse;
-import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtLoginRequest;
-import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtLoginResponse;
+import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmt_UserEnabled_RecheckCache_IF;
 import org.yeastrc.limelight.limelight_webapp.user_session_management.UserSession;
 import org.yeastrc.limelight.limelight_webapp.user_session_management.UserSessionBuilder;
 import org.yeastrc.limelight.limelight_webapp.user_session_management.UserSessionManager;
@@ -92,6 +96,9 @@ public class UserCreateAccount_RestWebserviceController {
 
 	@Autowired
 	private UserMgmtCentralWebappWebserviceAccessIF userMgmtCentralWebappWebserviceAccess;
+
+	@Autowired
+	private UserMgmt_UserEnabled_RecheckCache_IF userMgmt_UserEnabled_RecheckCache;
 
 	@Autowired
 	private ValidateUserInviteTrackingCodeIF validateUserInviteTrackingCode;
@@ -145,7 +152,7 @@ public class UserCreateAccount_RestWebserviceController {
 					AA_UserAccount_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ AA_UserAccount_RestWSControllerPaths_Constants.USER_CREATE_ACCOUNT_NO_INVITE_REST_WEBSERVICE_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 	public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_CreateAccount_NO_Invite(
 
@@ -188,6 +195,17 @@ public class UserCreateAccount_RestWebserviceController {
 	private CreateAccountResult createAccount_NO_Invite_Internal( 
 			CreateAccountRequest createAccountRequest, String remoteIP, HttpServletRequest httpServletRequest ) throws Exception {
 
+		{
+			//  Create account without invite only when the configuration allows it (the page controller CreateAccount_Controller checks this too)
+			String userSignupAllowWithoutInviteConfigValue =
+					configSystemDAO.getConfigValueForConfigKey(
+							ConfigSystemsKeysConstants.USER_SIGNUP_ALLOW_WITHOUT_INVITE_KEY );
+
+			if ( ! UserSignupConstants.USER_SIGNUP_ALLOW_WITHOUT_INVITE_KEY__TRUE.equals( userSignupAllowWithoutInviteConfigValue ) ) {
+				log.warn( "Create Account without invite: refused, the configuration does not allow sign up without an invite." );
+				throw new Limelight_WS_AuthError_Forbidden_Exception();
+			}
+		}
 
 		String google_RecaptchaSiteKey =
 				configSystemDAO.getConfigValueForConfigKey(
@@ -233,7 +251,7 @@ public class UserCreateAccount_RestWebserviceController {
 					AA_UserAccount_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ AA_UserAccount_RestWSControllerPaths_Constants.USER_CREATE_ACCOUNT_FROM_INVITE_REST_WEBSERVICE_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 	public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_CreateAccount_With_Invite(
 
@@ -319,7 +337,7 @@ public class UserCreateAccount_RestWebserviceController {
 					AA_UserAccount_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ AA_UserAccount_RestWSControllerPaths_Constants.USER_CREATE_ACCOUNT_PERFROMED_BY_ADMIN_USER_REST_WEBSERVICE_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 	public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_CreateAccount_PerformedBy_AdminUser(
 
@@ -454,9 +472,12 @@ public class UserCreateAccount_RestWebserviceController {
 			log.warn( "AccountMaintService:  username too long: " + createAccountRequest.username );
 			throw new Limelight_WS_BadRequest_InvalidParameter_Exception();  //  Early Exit with Data Exception
 		}
-		if ( createAccountRequest.password.length() > FieldLengthConstants.PASSWORD_MAX_LENGTH ) {
-			log.warn( "AccountMaintService:  password too long: " + createAccountRequest.password );
-			throw new Limelight_WS_BadRequest_InvalidParameter_Exception();  //  Early Exit with Data Exception
+		if ( userMgmtCentralWebappWebserviceAccess.isPasswordTooLong_UTF8_Bytes( createAccountRequest.password ) ) {
+			log.warn( "UserCreateAccount_RestWebserviceController:  password too long: length (characters): " + createAccountRequest.password.length()
+					+ ", length (UTF-8 bytes): " + createAccountRequest.password.getBytes( StandardCharsets.UTF_8 ).length );
+			createAccountResult.setPasswordTooLong(true);
+			createAccountResult.setStatus(false);
+			return createAccountResult;  //  EARLY EXIT
 		}
 
 		// Google Captcha Check
@@ -533,8 +554,28 @@ public class UserCreateAccount_RestWebserviceController {
 			userMgmtCreateAccountRequest.setOrganization( createAccountRequest.organization );
 			userMgmtCreateAccountRequest.setUserRemoteIP( httpServletRequest.getRemoteAddr() );
 			
-			UserMgmtCreateAccountResponse userMgmtCreateAccountResponse =
-					userMgmtCentralWebappWebserviceAccess.createUser( userMgmtCreateAccountRequest );
+			UserMgmtCreateAccountResponse userMgmtCreateAccountResponse = null;
+			try {
+				userMgmtCreateAccountResponse =
+						userMgmtCentralWebappWebserviceAccess.createUser( userMgmtCreateAccountRequest );
+
+			} catch ( Exception e ) {
+				UserMgmtConnectorCallFailure_IF connectorCallFailure =
+						UserMgmt_ConnectorCallFailure_UserMessages.getConnectorCallFailure_LogIfFound( e, "create account" );
+				if ( connectorCallFailure == null ) {
+					throw e;
+				}
+				//  The call to User Mgmt failed: message for the user
+				if ( createAccountUsingAdminUserAccount == CreateAccountUsingAdminUserAccount.YES ) {
+					createAccountResult.setErrorMessage( UserMgmt_ConnectorCallFailure_UserMessages.getMessage_CreateAccount_ByAdmin( connectorCallFailure ) );
+				} else if ( userInviteTrackingDTO != null ) {
+					createAccountResult.setErrorMessage( UserMgmt_ConnectorCallFailure_UserMessages.getMessage_CreateAccount_FromInvite( connectorCallFailure ) );
+				} else {
+					createAccountResult.setErrorMessage( UserMgmt_ConnectorCallFailure_UserMessages.getMessage_CreateAccount_SignUp( connectorCallFailure ) );
+				}
+				createAccountResult.setStatus(false);
+				return createAccountResult;   //  EARLY EXIT
+			}
 			
 			if ( ! userMgmtCreateAccountResponse.isSuccess() ) {
 				
@@ -548,6 +589,15 @@ public class UserCreateAccount_RestWebserviceController {
 					createAccountResult.setStatus(false);
 					return createAccountResult;   //  EARLY EXIT
 				}
+				if ( userMgmtCreateAccountResponse.isPasswordTooLong() ) {
+					createAccountResult.setPasswordTooLong(true);
+					createAccountResult.setStatus(false);
+					return createAccountResult;   //  EARLY EXIT
+				}
+				
+				String msg = "Failed to create account in User Mgmt.  userMgmtCreateAccountResponse: " + userMgmtCreateAccountResponse;
+				log.error( msg );
+				throw new LimelightInternalErrorException( msg );
 			}
 			
 			int createdUserMgmtUserId = userMgmtCreateAccountResponse.getCreatedUserId();
@@ -619,26 +669,6 @@ public class UserCreateAccount_RestWebserviceController {
 					termsOfServiceUserAcceptedVersionHistoryDAO.save( tosUserAccepted );
 				}
 
-				UserMgmtLoginRequest userMgmtLoginRequest = new UserMgmtLoginRequest();
-				userMgmtLoginRequest.setUsername( createAccountRequest.username );
-				userMgmtLoginRequest.setPassword( createAccountRequest.password );
-				userMgmtLoginRequest.setRemoteIP(  httpServletRequest.getRemoteAddr() );
-
-				UserMgmtLoginResponse userMgmtLoginResponse = 
-						userMgmtCentralWebappWebserviceAccess.userLogin( userMgmtLoginRequest );
-
-				if ( ! userMgmtLoginResponse.isSuccess() ) {
-					String msg = null;
-					if ( userMgmtLoginResponse.isUsernameNotFound() || userMgmtLoginResponse.isPasswordInvalid() ) {
-						msg = "Fail to log into account just created for username not found or password is invalid.  username: " + createAccountRequest.username;
-					} else if ( userMgmtLoginResponse.isUserDisabled() ) {
-						msg = "Fail to log into account just created for user is disabled.  username: " + createAccountRequest.username;
-					}
-					msg = "Fail to log into account just created.  username: " + createAccountRequest.username;
-					log.error( msg );
-					throw new LimelightInternalErrorException( msg );
-				}
-
 				//  Create current session so the browser is logged in as soon as this webservice returns
 
 				UserSessionBuilder userSessionBuilder =
@@ -650,7 +680,10 @@ public class UserCreateAccount_RestWebserviceController {
 						
 				UserSession userSession = userSessionBuilder.build();
 
-				userSessionManager.setUserSession( userSession, httpServletRequest );
+				userSessionManager.setUserSession_ChangeSessionId( userSession, httpServletRequest );
+
+				//  The account was just created in User Mgmt, so it is enabled there
+				userMgmt_UserEnabled_RecheckCache.setUserMgmtAccount_Enabled_CheckedNow( createdUserMgmtUserId );
 			}
 
 			log.info( "Creating User Account SUCCESSFUL!!! username: " + createAccountRequest.username );
@@ -721,6 +754,7 @@ public class UserCreateAccount_RestWebserviceController {
 		private boolean duplicateUsername = false;
 		private boolean duplicateEmail = false;
 		private boolean userTestValidated = false;
+		private boolean passwordTooLong = false;
 		
 		private ValidateUserInviteTrackingCodeResult_NotValidReason inviteTrackingCodeNotValidReason;
 		
@@ -764,6 +798,14 @@ public class UserCreateAccount_RestWebserviceController {
 
 		public void setErrorMessage(String errorMessage) {
 			this.errorMessage = errorMessage;
+		}
+
+		public boolean isPasswordTooLong() {
+			return passwordTooLong;
+		}
+
+		public void setPasswordTooLong(boolean passwordTooLong) {
+			this.passwordTooLong = passwordTooLong;
 		}
 
 		public ValidateUserInviteTrackingCodeResult_NotValidReason getInviteTrackingCodeNotValidReason() {

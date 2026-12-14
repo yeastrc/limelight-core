@@ -21,8 +21,8 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -176,12 +176,12 @@ public class Project_UploadData_V2_UploadFile_Initialize_RestWebserviceControlle
 					AA_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ AA_RestWSControllerPaths_Constants.PROJECT__UPLOAD_DATA_V2_UPLOAD_FILE_INITIALIZE_REST_WEBSERVICE_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 //	@RequestMapping( 
 //			path = AA_RestWSControllerPaths_Constants.,
 //			method = RequestMethod.POST,
-//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
     public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_JSON(
 
@@ -268,7 +268,7 @@ public class Project_UploadData_V2_UploadFile_Initialize_RestWebserviceControlle
 //	@RequestMapping( 
 //			path = AA_RestWSControllerPaths_Constants.,
 //			method = RequestMethod.POST,
-//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
     public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_XML(
 
@@ -873,7 +873,12 @@ public class Project_UploadData_V2_UploadFile_Initialize_RestWebserviceControlle
 				- Limelight__AWS_S3_Constants.AWS_S3_MULTIPART_UPLOAD_UPLOAD_PART__MINIMUM_PART_NUMBER
 				+ 1;
 		
-		long chunkSize = (long) Math.ceil( uploadFileSize / maxPartCount );
+		//  Integer ceiling division: smallest chunk size such that the number of parts
+		//  ( ceil( uploadFileSize / chunkSize ) ) is <= maxPartCount.  NOTE: do NOT write this as
+		//  Math.ceil( uploadFileSize / maxPartCount ) -- both operands are integral, so that is
+		//  long (integer) division which floors BEFORE Math.ceil runs, making Math.ceil a no-op and
+		//  under-sizing the chunk by up to ~1 unit, which can push the part count to maxPartCount + 1.
+		long chunkSize = ( uploadFileSize + maxPartCount - 1 ) / maxPartCount;
 		
 		if ( chunkSize < Limelight__AWS_S3_Constants.AWS_S3_MULTIPART_UPLOAD_UPLOAD_PART__MINIMUM_PUT_OBJECT_SIZE_EXCEPT_LAST_PUT ) {
 			//  chunkSize MUST be at least MINIMUM_PUT_OBJECT_SIZE

@@ -20,8 +20,8 @@ package org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.data_pages.rest_
 
 import java.util.ArrayList;
 import java.util.List;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.slf4j.LoggerFactory;
 import org.slf4j.Logger;
@@ -40,6 +40,7 @@ import org.yeastrc.limelight.limelight_webapp.access_control.access_control_page
 import org.yeastrc.limelight.limelight_webapp.access_control.result_objects.WebSessionAuthAccessLevel;
 import org.yeastrc.limelight.limelight_webapp.dao.FeatureDetectionRoot_ProjectScanFile_Mapping_DAO_IF;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_AuthError_Unauthorized_Exception;
+import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_AuthError_Forbidden_Exception;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_BadRequest_InvalidParameter_Exception;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_ErrorResponse_Base_Exception;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_InternalServerError_Exception;
@@ -106,12 +107,12 @@ public class FeatureDetection_Name_For_FeatureDetectionMappingId_RestWebserviceC
 					AA_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ CONTROLLER_PATH
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 //	@RequestMapping( 
 //			path = AA_RestWSControllerPaths_Constants.,
 //			method = RequestMethod.POST,
-//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
     public @ResponseBody ResponseEntity<byte[]>  webserviceMethod(
 
@@ -181,6 +182,11 @@ public class FeatureDetection_Name_For_FeatureDetectionMappingId_RestWebserviceC
 				//  No User session and not public project
 				throw new Limelight_WS_AuthError_Unauthorized_Exception();
 			}
+
+			if ( ! webSessionAuthAccessLevel.isPublicAccessCodeReadAllowed() ) {
+				//  Have a user session but no read access to this (non-public) project
+				throw new Limelight_WS_AuthError_Forbidden_Exception();
+			}
 			
     		
 			//  End Authorization
@@ -195,7 +201,7 @@ public class FeatureDetection_Name_For_FeatureDetectionMappingId_RestWebserviceC
 
     		byte[] responseAsJSON = marshalObjectToJSON.getJSONByteArray( webserviceResult );
 			
-    		return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON_UTF8).body( responseAsJSON );
+    		return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body( responseAsJSON );
     		
     	} catch ( Limelight_WS_ErrorResponse_Base_Exception e ) {
     		

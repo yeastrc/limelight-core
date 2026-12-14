@@ -22,7 +22,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.slf4j.LoggerFactory;
 import org.slf4j.Logger;
@@ -220,8 +220,6 @@ public class ProjectSearchList_Controller {
 		for ( UserListForProjectIdSearcherItem userListForProjectIdSearcherItem : userListForProjectIdSearcherItemList ) {
 			
 			UserMgmtGetUserDataRequest userMgmtGetUserDataRequest = new UserMgmtGetUserDataRequest();
-			// TODO Session Key check currently Disabled in web service 
-//			userMgmtGetUserDataRequest.setSessionKey( userMgmtLoginResponse.getSessionKey() );
 			userMgmtGetUserDataRequest.setUserId( userListForProjectIdSearcherItem.getUserMgmtUserId() );
 			
 			UserMgmtGetUserDataResponse userMgmtGetUserDataResponse = 

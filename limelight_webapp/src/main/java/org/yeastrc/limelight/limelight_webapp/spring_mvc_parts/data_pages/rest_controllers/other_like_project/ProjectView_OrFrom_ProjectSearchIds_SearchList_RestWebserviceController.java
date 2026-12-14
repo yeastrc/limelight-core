@@ -28,8 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.LoggerFactory;
@@ -57,6 +57,7 @@ import org.yeastrc.limelight.limelight_webapp.dao.ProjectSearchIdCodeDAO_IF;
 import org.yeastrc.limelight.limelight_webapp.dao.ProjectSearch_TagCategoryInProject_DAO_IF;
 import org.yeastrc.limelight.limelight_webapp.exceptions.LimelightInternalErrorException;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_AuthError_Unauthorized_Exception;
+import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_AuthError_Forbidden_Exception;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_BadRequest_InvalidParameter_Exception;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_ErrorResponse_Base_Exception;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_InternalServerError_Exception;
@@ -164,12 +165,12 @@ public class ProjectView_OrFrom_ProjectSearchIds_SearchList_RestWebserviceContro
 					AA_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ CONTROLLER_PATH
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 //	@RequestMapping( 
 //			path = AA_RestWSControllerPaths_Constants.,
 //			method = RequestMethod.POST,
-//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
     public @ResponseBody ResponseEntity<byte[]>  projectView(
 
@@ -293,6 +294,11 @@ public class ProjectView_OrFrom_ProjectSearchIds_SearchList_RestWebserviceContro
 					
 					//  No User session and not public project
 					throw new Limelight_WS_AuthError_Unauthorized_Exception();
+				}
+
+				if ( ! webSessionAuthAccessLevel.isPublicAccessCodeReadAllowed() ) {
+					//  Have a user session but no read access to this (non-public) project
+					throw new Limelight_WS_AuthError_Forbidden_Exception();
 				}
 				
 				userSession = getWebSessionAuthAccessLevelForProjectIds_Result.getUserSession();

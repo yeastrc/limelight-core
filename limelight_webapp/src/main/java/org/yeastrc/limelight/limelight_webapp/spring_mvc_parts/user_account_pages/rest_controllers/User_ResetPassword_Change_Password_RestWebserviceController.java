@@ -17,8 +17,8 @@
  */
 package org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.user_account_pages.rest_controllers;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.slf4j.LoggerFactory;
 import org.apache.commons.lang3.StringUtils;
@@ -38,10 +38,13 @@ import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_excep
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_ErrorResponse_Base_Exception;
 import org.yeastrc.limelight.limelight_webapp.exceptions.webservice_access_exceptions.Limelight_WS_InternalServerError_Exception;
 import org.yeastrc.limelight.limelight_webapp.send_email_on_server_or_js_error.SendEmailOnServerOrJsError_ToConfiguredEmail_IF;
+import org.yeastrc.limelight.limelight_webapp.services.User_Validate_ResetPassword_Code_Service;
 import org.yeastrc.limelight.limelight_webapp.services.User_Validate_ResetPassword_Code_ServiceIF;
 import org.yeastrc.limelight.limelight_webapp.services.User_Validate_ResetPassword_Code_Service.User_Validate_ResetPassword_Code_Service_Result;
 import org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.rest_controller_utils_common.Unmarshal_RestRequest_JSON_ToObject;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtCentralWebappWebserviceAccessIF;
+import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmt_ConnectorCallFailure_UserMessages;
+import org.yeastrc.user_mgmt_central.user_mgmt_central__embed_code.UserMgmtConnectorCallFailure_IF;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtResetPasswordRequest;
 import org.yeastrc.limelight.limelight_webapp.user_mgmt_webapp_access.UserMgmtResetPasswordResponse;
 import org.yeastrc.limelight.limelight_webapp.web_utils.MarshalObjectToJSON;
@@ -92,12 +95,12 @@ public class User_ResetPassword_Change_Password_RestWebserviceController {
 					AA_UserAccount_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ PATH_OF_CURRENT_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 	//	@RequestMapping( 
 	//			path = AA_RestWSControllerPaths_Constants.,
 	//			method = RequestMethod.POST,
-	//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+	//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
 	public @ResponseBody ResponseEntity<byte[]>  webserviceMethod(
 
@@ -156,6 +159,12 @@ public class User_ResetPassword_Change_Password_RestWebserviceController {
 			throw new Limelight_WS_BadRequest_InvalidParameter_Exception();
 		}
 
+		if ( userMgmtCentralWebappWebserviceAccess.isPasswordTooLong_UTF8_Bytes( password ) ) {
+			log.warn( "password too long: length (characters): " + password.length() );
+			webserviceResult.setPasswordTooLong(true);
+			return webserviceResult;  //  EARLY EXIT
+		}
+
 		User_Validate_ResetPassword_Code_Service_Result user_Validate_ResetPassword_Code_Service_Result =
 				user_Validate_ResetPassword_Code_Service.user_Validate_ResetPassword_Code_Service( resetPasswordTrackingCode );
 
@@ -171,7 +180,7 @@ public class User_ResetPassword_Change_Password_RestWebserviceController {
 		Integer userMgmtUserId = user_Validate_ResetPassword_Code_Service_Result.getUserMgmtUserId(); // userMgmtUserId assoc with Forgot Pwd Tracking code
 		
 		if ( userMgmtUserId == null ) {
-			String msg = "No userMgmtUserId found for resetPasswordTrackingCode: " + resetPasswordTrackingCode;
+			String msg = "No userMgmtUserId found for resetPasswordTrackingCode. UserForgotPasswordTrackingDTO id: " + forgotPwdTrk.getId();
 			log.error( msg );
 			throw new LimelightInternalErrorException(msg);
 		}
@@ -180,9 +189,34 @@ public class User_ResetPassword_Change_Password_RestWebserviceController {
 		userMgmtResetPasswordRequest.setUserMgmtUserId( userMgmtUserId );
 		userMgmtResetPasswordRequest.setNewPassword( password );
 		userMgmtResetPasswordRequest.setUserRemoteIP( submitIP );
-		UserMgmtResetPasswordResponse userMgmtResetPasswordResponse = 
-				userMgmtCentralWebappWebserviceAccess.resetPassword( userMgmtResetPasswordRequest );
+		UserMgmtResetPasswordResponse userMgmtResetPasswordResponse = null;
+		try {
+			userMgmtResetPasswordResponse =
+					userMgmtCentralWebappWebserviceAccess.resetPassword( userMgmtResetPasswordRequest );
+
+		} catch ( Exception e ) {
+			UserMgmtConnectorCallFailure_IF connectorCallFailure =
+					UserMgmt_ConnectorCallFailure_UserMessages.getConnectorCallFailure_LogIfFound( e, "reset password" );
+			if ( connectorCallFailure == null ) {
+				throw e;
+			}
+			//  The call to User Mgmt failed: message for the user.  Reset code is NOT marked used so the user can try again.
+			webserviceResult.errorMessage = UserMgmt_ConnectorCallFailure_UserMessages.getMessage_Change( connectorCallFailure );
+			return webserviceResult;  //  EARLY EXIT
+		}
 		if ( ! userMgmtResetPasswordResponse.isSuccess() ) {
+			if ( userMgmtResetPasswordResponse.isPasswordTooLong() ) {
+				//  Reset code is NOT marked used so the user can try again
+				webserviceResult.setPasswordTooLong(true);
+				return webserviceResult;  //  EARLY EXIT
+			}
+			if ( userMgmtResetPasswordResponse.isUserDisabled() ) {
+				//  User is disabled in User Mgmt.  Same general message as an invalid code.
+				//  Reset code is NOT marked used.
+				log.info( "Reset Password: User is disabled in User Mgmt so password NOT changed.  User Mgmt user id: " + userMgmtUserId );
+				webserviceResult.errorMessage = User_Validate_ResetPassword_Code_Service.ERROR_RESETPASSWORD_PROCESS_CODE_GENERAL;
+				return webserviceResult;  //  EARLY EXIT
+			}
 			if ( userMgmtResetPasswordResponse.isUserIdNotValid() ) {
 				String msg = "Failed to update password in User Mgmt Webapp.  User id not valid for user id: " + userMgmtUserId;
 				log.error( msg );
@@ -224,6 +258,7 @@ public class User_ResetPassword_Change_Password_RestWebserviceController {
 	public static class WebserviceResult {
 
 		private boolean status = false;
+		private boolean passwordTooLong = false;
 		
 		private String errorMessage;
 
@@ -241,6 +276,14 @@ public class User_ResetPassword_Change_Password_RestWebserviceController {
 
 		public void setErrorMessage(String errorMessage) {
 			this.errorMessage = errorMessage;
+		}
+
+		public boolean isPasswordTooLong() {
+			return passwordTooLong;
+		}
+
+		public void setPasswordTooLong(boolean passwordTooLong) {
+			this.passwordTooLong = passwordTooLong;
 		}
 	}
 

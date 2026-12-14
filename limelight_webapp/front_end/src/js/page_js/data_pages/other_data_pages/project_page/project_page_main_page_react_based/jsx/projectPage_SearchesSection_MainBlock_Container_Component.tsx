@@ -40,6 +40,12 @@ import {
 import {ProjectPage_SearchesSection_MainBlock_Container_SessionStorage_SaveGet} from "page_js/data_pages/other_data_pages/project_page/project_page_main_page_react_based/jsx/projectPage_SearchesSection_MainBlock_Container_SessionStorage_SaveGet";
 import {ProjectPage_ROOT_Container_Containing_MultipleSections_Component__Get_searchesSearchTagsFolders_Result_Root__Function} from "page_js/data_pages/other_data_pages/project_page/project_page_main_page_react_based/project_page_ReactParts_ROOT_Component/projectPage_ROOT_Container_Containing_MultipleSections_Component";
 import {Search_Tags_SelectSearchTags_DisplaySelectedTagsAndCategories_Component} from "page_js/data_pages/search_tags__display_management/search_tags_SelectSearchTags_Component/search_Tags_SelectSearchTags_DisplaySelectedTagsAndCategories_Component";
+import {
+    Tag_Filter_Expression_Builder_Grouped_Component, Tag_Filter_Expression_Builder_Grouped_Component__Expression,
+    Tag_Filter_Expression_Builder_Grouped_Component__Seed_Group
+} from "page_js/data_pages/search_tags__display_management/tag_filter_expression_builder_grouped_component/tag_Filter_Expression_Builder_Grouped_Component";
+import {Tag_Filter_Expression_Preview_Component} from "page_js/data_pages/search_tags__display_management/tag_filter_expression_builder_grouped_component/tag_Filter_Expression_Preview_Component";
+import {SearchTags_TagLookupMaps} from "page_js/data_pages/search_tags__display_management/searchTags_TagLookupMaps";
 import {Search_DisplayVerbose_Value_StoreRetrieve_In_SessionStorage} from "page_js/data_pages/common__search_display_verbose_value_store_session_storage/search_DisplayVerbose_Value_StoreRetrieve_In_SessionStorage";
 import {Search_Tags_Selections_Object} from "page_js/data_pages/search_tags__display_management/search_Tags_Selections_Object";
 import { limelight__ReloadPage_Function } from "page_js/common_all_pages/limelight__ReloadPage_Function";
@@ -110,6 +116,9 @@ interface ProjectPage_SearchesSection_MainBlock_Component_State {
 
     show_SearchTag_Categories: boolean
 
+    //  Which tag filter is active -- false/undefined = basic "Filter On Tags:", true = Advanced grouped filter.  Either/or.
+    use_Advanced_TagFilter?: boolean
+
     force_Rerender?: object
 }
 
@@ -128,7 +137,6 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
     private _deleteSearches_Clicked_BindThis = this._deleteSearches_Clicked.bind(this);
     private _bulk_set_update_TagsOnSearches_BindThis = this._bulk_set_update_TagsOnSearches.bind(this)
     private _manageTagsInProject_BindThis = this._manageTagsInProject.bind(this);
-    // private _moveSearches_Clicked_BindThis = this._moveSearches_Clicked.bind(this);
     private _organizeSearchesButton_Clicked_BindThis = this._organizeSearchesButton_Clicked.bind(this);
     private _openFilterOverridesOverlay_Clicked_BindThis = this._openFilterOverridesOverlay_Clicked.bind(this);
     private _expand_All_Button_Clicked_BindThis = this._expand_All_Button_Clicked.bind(this);
@@ -148,6 +156,25 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
     private _searchesSearchTagsFolders_Result_Root: CommonData_LoadedFromServerFor_Project_SearchesSearchTagsFolders_Result_Root
 
     private _search_Tags_Selections_Object: Search_Tags_Selections_Object = Search_Tags_Selections_Object.createEmptyInstance()
+
+    //  Seed for the Advanced builder ( from the basic selection when switching, or from session storage on load ).
+    //  Each group carries its own groupOperator;  _advanced_TagFilter_Initial_BetweenOperator is the single
+    //  independent operator that combines the groups.
+    private _advanced_TagFilter_InitialSeed: Array<Tag_Filter_Expression_Builder_Grouped_Component__Seed_Group> = []
+    private _advanced_TagFilter_Initial_BetweenOperator: 'AND' | 'OR' = 'AND'
+
+    //  Bumped to force the Advanced builder to remount ( React key ) when we reset it from outside -- e.g. the
+    //  "clear" in the summary.  The builder holds its own state, so a remount is how the parent resets it.
+    private _advanced_Builder_RemountCounter = 0
+
+    //  Number of searches in the WHOLE project that have each tag, keyed by tagId ( shown as "( N )" in the
+    //  tag-picker overlay ).  Computed once when the search/tag data is (re)built.
+    private _searchesPerTagId_Map : Map<number, number> = new Map()
+
+    //  tagId -> tag entry and category id -> label lookups for the advanced builder/preview.  Built once when
+    //  the search/tag data is (re)built ( see _process_New__... ) and passed down as an instance, so the maps
+    //  are not rebuilt per render.
+    private _searchTags_TagLookupMaps : SearchTags_TagLookupMaps = new SearchTags_TagLookupMaps( undefined )
 
     private _searchName_SearchId_Filter_UserInput = ""
 
@@ -304,6 +331,27 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
 
         }
 
+        //  Load the Advanced ( grouped ) tag filter from session storage, dropping any tags no longer in the project.
+        //  If a non-empty advanced filter exists, default to Advanced mode.
+        let use_Advanced_TagFilter = false;
+        {
+            const stored_Advanced = this._projectPage_SearchesSection_ROOT_Container_SessionStorage_SaveGet.get_Advanced_TagFilter();
+            if ( stored_Advanced ) {
+                const filtered_Groups: Array<Tag_Filter_Expression_Builder_Grouped_Component__Seed_Group> = [];
+                for ( const group of stored_Advanced.groups ) {
+                    const literals = group.literals.filter( lit => searchesSearchTagsFolders_Result_Root.get_SearchTags_InProject_For_TagId( lit.tagId ) );
+                    if ( literals.length > 0 ) {
+                        filtered_Groups.push( { literals, groupOperator: group.groupOperator } );
+                    }
+                }
+                if ( filtered_Groups.length > 0 ) {
+                    this._advanced_TagFilter_InitialSeed = filtered_Groups;
+                    this._advanced_TagFilter_Initial_BetweenOperator = stored_Advanced.betweenGroups_Operator;
+                    use_Advanced_TagFilter = true;
+                }
+            }
+        }
+
         const searchTagCategory_Array_Filter_AllEntries: Array<Search_Tags_SelectSearchTags_Component_SingleSearchTagCategory_Entry> = []
 
         for ( const category_input of searchesSearchTagsFolders_Result_Root.get_all_SearchTagCategories_InProject_In_DisplayOrder() ) {
@@ -324,6 +372,21 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
             searchTagEntries_Filter_AllEntries.push(tagEntry)
         }
 
+        //  Count how many searches in the project have each tag ( shown as "( N )" next to each tag in the
+        //  tag-picker overlay ).  One pass over all searches' tag id sets.
+        {
+            const searchesPerTagId_Map = new Map<number, number>()
+            for ( const projectSearchId of searchesSearchTagsFolders_Result_Root.get_all_Searches_ProjectSearchIds_Set() ) {
+                const searchData = searchesSearchTagsFolders_Result_Root.get_SearchData_For_ProjectSearchId( projectSearchId )
+                if ( searchData && searchData.searchTagIds_Set ) {
+                    for ( const tagId of searchData.searchTagIds_Set ) {
+                        searchesPerTagId_Map.set( tagId, ( searchesPerTagId_Map.get( tagId ) ?? 0 ) + 1 )
+                    }
+                }
+            }
+            this._searchesPerTagId_Map = searchesPerTagId_Map
+        }
+
         let showNoSearchesMessage_NoSearchesLoadedFromServer = false;
 
         if ( searchesSearchTagsFolders_Result_Root.is_NO_Searches_In_Project() ) {
@@ -334,11 +397,16 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
             searchTagCategory_Array: searchTagCategory_Array_Filter_AllEntries, searchTag_Array: searchTagEntries_Filter_AllEntries
         }
 
+        //  Build the tag/category lookup maps ONCE here ( same place as the per-tag count map ), passed down as
+        //  an instance so the advanced builder/preview don't rebuild them on every render.
+        this._searchTags_TagLookupMaps = new SearchTags_TagLookupMaps( search_Tags_SelectSearchTags_Component_SearchTagData_Root )
+
         this.setState({
             search_Tags_SelectSearchTags_Component_SearchTagData_Root,
             showNoSearchesMessage_NoSearchesLoadedFromServer,
             show_UpdatingMessage: false,
-            show_LoadingMessage_InitialLoad: false
+            show_LoadingMessage_InitialLoad: false,
+            use_Advanced_TagFilter
         });
 
         this._searchesAndFolders_Update_FilterOnSearchTags()
@@ -346,11 +414,166 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
     }
 
     /**
+     * Translate the existing simple tag selections ( OR / AND / NOT buckets ) into the
+     * grouped seed shape for the "Advanced" builder:
+     *   - each AND tag  -> its own 1-tag group                       ( groups combined by the between-op )
+     *   - each NOT tag  -> its own 1-tag negated group ( "NOT tag" )
+     *   - the OR bucket -> a single group with groupOperator 'OR'
+     * The groups are combined with the between-groups operator 'AND' ( see _switchTo_Advanced_TagFilter ), so
+     * this preserves the basic filter's meaning exactly.
+     * If there are no existing selections, returns [] and the builder shows the "Start building a tag filter"
+     * empty-state callout ( no groups yet ).
+     */
+    private _build_Grouped_SeedGroups_From_ExistingSelections() : Array<Tag_Filter_Expression_Builder_Grouped_Component__Seed_Group> {
+
+        const seedGroups : Array<Tag_Filter_Expression_Builder_Grouped_Component__Seed_Group> = [];
+
+        const sel = this._search_Tags_Selections_Object;
+        if ( sel ) {
+            for ( const tagId of sel.searchTagIdsSelected_Boolean__AND ) {
+                seedGroups.push( { literals: [ { tagId, negated: false } ], groupOperator: 'OR' } );
+            }
+            for ( const tagId of sel.searchTagIdsSelected_Boolean__NOT ) {
+                seedGroups.push( { literals: [ { tagId, negated: true } ], groupOperator: 'OR' } );
+            }
+            if ( sel.searchTagIdsSelected_Boolean__OR.size > 0 ) {
+                const literals = Array.from( sel.searchTagIdsSelected_Boolean__OR ).map( tagId => ( { tagId, negated: false } ) );
+                seedGroups.push( { literals, groupOperator: 'OR' } );
+            }
+        }
+
+        return seedGroups;
+    }
+
+    /**
+     * Switch to the Advanced grouped filter -- seed the builder from the current basic
+     * selection, then clear the basic selection.
+     */
+    private _switchTo_Advanced_TagFilter() : void {
+
+        //  Capture the seed BEFORE clearing the basic selection.  Basic maps to OR-within-group / AND-between.
+        this._advanced_TagFilter_InitialSeed = this._build_Grouped_SeedGroups_From_ExistingSelections();
+        this._advanced_TagFilter_Initial_BetweenOperator = 'AND';
+
+        //  Persist the advanced filter so a reload defaults to Advanced
+        this._save_Advanced_TagFilter_ToSessionStorage( this._advanced_TagFilter_InitialSeed, this._advanced_TagFilter_Initial_BetweenOperator );
+
+        //  Clear the basic tag filter
+        this._search_Tags_Selections_Object = Search_Tags_Selections_Object.createEmptyInstance();
+        this._searchesAndFolders_Update_FilterOnSearchTags();
+        this._projectPage_SearchesSection_ROOT_Container_SessionStorage_SaveGet.
+            update_SearchTagIds_Selected({ updated_SearchTagIds_Selected: this._search_Tags_Selections_Object });
+
+        this.setState({ use_Advanced_TagFilter: true });
+    }
+
+    /**
+     * Return to the basic filter -- discard/clear the advanced filter ( incl. session storage ).
+     */
+    private _switchTo_Basic_TagFilter() : void {
+
+        this._advanced_TagFilter_InitialSeed = [];
+        this._advanced_TagFilter_Initial_BetweenOperator = 'AND';
+        this._projectPage_SearchesSection_ROOT_Container_SessionStorage_SaveGet.update_Advanced_TagFilter( null );
+
+        //  Advanced now empty and basic empty => re-filter ( no tag filtering )
+        this._searchesAndFolders_Update_FilterOnSearchTags();
+
+        this.setState({ use_Advanced_TagFilter: false });
+    }
+
+    /**
+     * Clear the advanced tag filter -- remove all groups ( back to the builder's pristine empty state ),
+     * reset the between-groups operator, clear persistence, and re-run filtering.  Remounts the builder so its
+     * own internal state resets.  Stays in Advanced mode ( parallels the basic "clear tag filters" ).
+     */
+    private _clearAdvancedTagFilter = () : void => {
+        this._advanced_TagFilter_InitialSeed = [];
+        this._advanced_TagFilter_Initial_BetweenOperator = 'AND';
+        this._advanced_Builder_RemountCounter++;
+        this._save_Advanced_TagFilter_ToSessionStorage( this._advanced_TagFilter_InitialSeed, this._advanced_TagFilter_Initial_BetweenOperator );
+        this._searchesAndFolders_Update_FilterOnSearchTags();
+        this.setState({ force_Rerender: {} });
+    }
+
+    /**
+     * Save the advanced filter to session storage ( null/empty clears it ).
+     */
+    private _save_Advanced_TagFilter_ToSessionStorage(
+        groups : ReadonlyArray<Tag_Filter_Expression_Builder_Grouped_Component__Seed_Group>,
+        betweenGroups_Operator : 'AND' | 'OR'
+    ) : void {
+
+        const groups_Copy = groups.map( g => ( { groupOperator: g.groupOperator, literals: g.literals.map( l => ( { tagId: l.tagId, negated: l.negated } ) ) } ) );
+
+        this._projectPage_SearchesSection_ROOT_Container_SessionStorage_SaveGet.update_Advanced_TagFilter(
+            groups_Copy.length > 0 ? { betweenGroups_Operator, groups: groups_Copy } : null
+        );
+    }
+
+    /**
+     * The advanced filter is "active" ( used for filtering ) when it has at least one group -- whether that
+     * group has tags or is empty.  An empty group blocks all searches ( see _advanced_TagFilter_Matches ), so
+     * it must count as active.  The pristine "Start building a tag filter" state has NO groups ( seed == [] ),
+     * so it is NOT active and all searches display.
+     */
+    private _isAdvanced_TagFilter_Active() : boolean {
+        return this._advanced_TagFilter_InitialSeed.length > 0;
+    }
+
+    /**
+     * True if the advanced filter contains any empty group ( a group with zero tags ).
+     */
+    private _advanced_TagFilter_HasEmptyGroup() : boolean {
+        for ( const group of this._advanced_TagFilter_InitialSeed ) {
+            if ( group.literals.length === 0 ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Evaluate the advanced ( grouped ) expression against one search's tag id set.
+     * Each group combines its literals with its OWN groupOperator;  the single betweenGroups_Operator combines
+     * the groups.  A negated literal matches when the tag is ABSENT.
+     */
+    private _advanced_TagFilter_Matches( searchTagIds_Set : ReadonlySet<number> ) : boolean {
+
+        //  An empty group makes the filter incomplete -- no searches pass until it is populated or removed.
+        //  This is only reached when the advanced filter is active ( has >=1 tag ), so the pristine
+        //  "Start building a tag filter" state ( no tags yet ) is unaffected and still displays all searches.
+        if ( this._advanced_TagFilter_HasEmptyGroup() ) {
+            return false;
+        }
+
+        const betweenOp = this._advanced_TagFilter_Initial_BetweenOperator;
+
+        const nonEmptyGroups = this._advanced_TagFilter_InitialSeed.filter( g => g.literals.length > 0 );
+        if ( nonEmptyGroups.length === 0 ) {
+            return true;  //  no constraint
+        }
+
+        const groupResults = nonEmptyGroups.map( group => {
+            const literalResults = group.literals.map( lit => {
+                const present = searchTagIds_Set.has( lit.tagId );
+                return lit.negated ? ( ! present ) : present;
+            } );
+            return ( group.groupOperator === 'AND' ) ? literalResults.every( r => r ) : literalResults.some( r => r );
+        } );
+
+        return ( betweenOp === 'AND' ) ? groupResults.every( r => r ) : groupResults.some( r => r );
+    }
+
+    /**
      * Filtering on
      */
     private _searchesAndFolders_Update_FilterOnSearchTags() : void {
         try {
-            if ( this._searchName_SearchId_Filter_UserInput.length === 0 && ( ! this._search_Tags_Selections_Object.is_any_selections() ) ) {
+
+            const advancedActive = this._isAdvanced_TagFilter_Active();
+
+            if ( this._searchName_SearchId_Filter_UserInput.length === 0 && ( ! advancedActive ) && ( ! this._search_Tags_Selections_Object.is_any_selections() ) ) {
                 //  NO Filtering on Search Name, Search Id, or Search Tags so just put this._searchesAndFolders_Unfiltered_FromWebservice in State
 
                 this.setState({
@@ -398,37 +621,47 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
                         throw Error(msg)
                     }
 
-                    {  //  Filter on the 'AND' filters
-                        if ( this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__AND.size > 0 ) {
-                            for ( const filterOn_SelectedTagId of this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__AND ) {
-                                if ( ! searchData.searchTagIds_Set.has( filterOn_SelectedTagId ) ) {
-                                    foundAllFilteringOn = false
-                                    break;
+                    if ( advancedActive ) {
+
+                        //  Advanced ( grouped ) tag filtering
+                        if ( ! this._advanced_TagFilter_Matches( searchData.searchTagIds_Set ) ) {
+                            foundAllFilteringOn = false
+                        }
+
+                    } else {
+
+                        {  //  Filter on the 'AND' filters
+                            if ( this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__AND.size > 0 ) {
+                                for ( const filterOn_SelectedTagId of this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__AND ) {
+                                    if ( ! searchData.searchTagIds_Set.has( filterOn_SelectedTagId ) ) {
+                                        foundAllFilteringOn = false
+                                        break;
+                                    }
                                 }
                             }
                         }
-                    }
-                    if ( foundAllFilteringOn ) { //  Filter on the 'NOT' filters
-                        if ( this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__NOT.size > 0 ) {
-                            for ( const filterOn_SelectedTagId of this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__NOT ) {
-                                if ( searchData.searchTagIds_Set.has( filterOn_SelectedTagId ) ) {
-                                    foundAllFilteringOn = false
-                                    break;
+                        if ( foundAllFilteringOn ) { //  Filter on the 'NOT' filters
+                            if ( this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__NOT.size > 0 ) {
+                                for ( const filterOn_SelectedTagId of this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__NOT ) {
+                                    if ( searchData.searchTagIds_Set.has( filterOn_SelectedTagId ) ) {
+                                        foundAllFilteringOn = false
+                                        break;
+                                    }
                                 }
                             }
                         }
-                    }
-                    if ( foundAllFilteringOn ) { //  Filter on the 'OR' filters
-                        if ( this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__OR.size > 0 ) {
-                            let foundAny_Of_OR_Tags = false;
-                            for ( const filterOn_SelectedTagId of this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__OR ) {
-                                if ( searchData.searchTagIds_Set.has( filterOn_SelectedTagId ) ) {
-                                    foundAny_Of_OR_Tags = true
-                                    break;
+                        if ( foundAllFilteringOn ) { //  Filter on the 'OR' filters
+                            if ( this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__OR.size > 0 ) {
+                                let foundAny_Of_OR_Tags = false;
+                                for ( const filterOn_SelectedTagId of this._search_Tags_Selections_Object.searchTagIdsSelected_Boolean__OR ) {
+                                    if ( searchData.searchTagIds_Set.has( filterOn_SelectedTagId ) ) {
+                                        foundAny_Of_OR_Tags = true
+                                        break;
+                                    }
                                 }
-                            }
-                            if ( ! foundAny_Of_OR_Tags ) {
-                                foundAllFilteringOn = false
+                                if ( ! foundAny_Of_OR_Tags ) {
+                                    foundAllFilteringOn = false
+                                }
                             }
                         }
                     }
@@ -468,6 +701,16 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
             });
             throw e;
         }
+    }
+
+    /**
+     * Number of searches that passed the current filters -- the size of the filtered project-search-id set
+     * ( 0 when everything is filtered out ).  The set is null only when there is NO filtering, in which case
+     * the "Filtering on ..." box ( where this count is shown ) is not rendered.
+     */
+    private _filtered_Searches_PassedCount() : number {
+        const set = this.state.projectSearchIds_ToDisplay_FilteredIfNeeded__Null_IfNoFiltering;
+        return set ? set.size : 0;
     }
 
     /**
@@ -773,21 +1016,6 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
         })
     }
 
-
-    //  MOVE currently not supported so commented out
-
-    /**
-     *
-     */
-    // private _moveSearches_Clicked (event: React.MouseEvent<HTMLInputElement, MouseEvent> ) {
-    //
-    //     this.props.projectPage_SearchesAdmin.openOverlay_ForCopyMoveSearches({
-    //         projectSearchIdsSelected: this.state.projectSearchIds_Selected_InProgress,
-    //         projectIdentifier: this.props.projectIdentifier,
-    //         doCopy: false,
-    //         doMove: true
-    //     })
-    // }
 
     /**
      *
@@ -1226,30 +1454,6 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
 
                                                     <span> </span>
 
-                                                    {/*  Move Searches */ }
-                                                    {/*
-
-                                                        NO Longer support "Move Searches
-
-
-                                                    <div style={ { position: "relative", display: "inline-block" } }>
-                                                        <input type="button" value="Move Searches"
-                                                               disabled={ this.state.copy_move_ButtonsDisabled }
-                                                               onClick={ this._moveSearches_Clicked_BindThis }
-                                                        />
-                                                        { ( this.state.copy_move_ButtonsDisabled ) ? (
-                                                            // overlay when button is disabled to show tooltip
-                                                            <div
-                                                                style={ { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 } }
-                                                                title = "Click here to copy the selected searches to another project."
-                                                            ></div>
-                                                        ): null }
-                                                    </div>
-
-                                                    <span> </span>
-
-                                                    */ }
-
                                                     {/*  Organize Searches */ }
                                                     <div style={ { position: "relative", display: "inline-block" } }>
                                                         <Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component
@@ -1351,7 +1555,7 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
                             </div>
                         ) : null }
 
-                        { this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root && this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root.searchTag_Array.length > 0 ? (
+                        { ( ! this.state.use_Advanced_TagFilter ) && this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root && this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root.searchTag_Array.length > 0 ? (
 
                             <div
                                 style={ { display: "grid", gridTemplateColumns: "min-content auto", marginTop: 3 } }
@@ -1360,12 +1564,23 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
                                     <div style={ { whiteSpace: "nowrap", fontWeight: "bold", fontSize: 18 } }>
                                         Filter On Tags:
                                     </div>
+                                    {/*  Switch to the Advanced grouped filter ( seeds from the basic selection, then clears basic )  */}
+                                    <div style={ { marginTop: 8 } }>
+                                        <button
+                                            type="button"
+                                            onClick={ () => { this._switchTo_Advanced_TagFilter() } }
+                                            style={ { cursor: "pointer", whiteSpace: "nowrap" } }
+                                        >
+                                            Use Advanced tag filter
+                                        </button>
+                                    </div>
                                 </div>
                                 <div style={ { minWidth: 200 } }>
 
                                     <Search_Tags_SelectSearchTags_Component
                                         searchTagData_Root={ this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root }
                                         search_Tags_Selections_Object={ this._search_Tags_Selections_Object }
+                                        searchesPerTagId_Map={ this._searchesPerTagId_Map }
                                         searchTagsSelected_Changed_Callback={ (params) => {
 
                                             this._search_Tags_Selections_Object = params.search_Tags_Selections_Object
@@ -1385,17 +1600,64 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
 
                         ) : null }
 
+                        {/*  Advanced ( grouped CNF ) tag filter -- shown ( instead of the basic filter ) below the
+                             search-name/id input, seeded from the basic selection.  The "Filtering on tags:" summary
+                             is rendered further down in the shared "filter-on-tags--currently-filtering" block.  */}
+
+                        { this.state.use_Advanced_TagFilter && this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root && this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root.searchTag_Array.length > 0 ? (
+
+                            <div style={ { marginTop: 10 } }>
+                                {/*  "Use basic tag filter" button at the top of the advanced area  */}
+                                <div style={ { marginBottom: 10 } }>
+                                    <button
+                                        type="button"
+                                        onClick={ () => { this._switchTo_Basic_TagFilter() } }
+                                        style={ { cursor: "pointer" } }
+                                    >
+                                        Use basic tag filter
+                                    </button>
+                                </div>
+
+                                <Tag_Filter_Expression_Builder_Grouped_Component
+                                    key={ "advanced-tag-filter-builder-" + this._advanced_Builder_RemountCounter }
+                                    searchTagData_Root={ this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root }
+                                    searchTags_TagLookupMaps={ this._searchTags_TagLookupMaps }
+                                    searchesPerTagId_Map={ this._searchesPerTagId_Map }
+                                    initial_Groups={ this._advanced_TagFilter_InitialSeed }
+                                    initial_BetweenGroups_Operator={ this._advanced_TagFilter_Initial_BetweenOperator }
+                                    expression_Changed_Callback={ ( expression: Tag_Filter_Expression_Builder_Grouped_Component__Expression ) => {
+
+                                        //  Keep the seed fields in sync ( for remount + the summary preview ), persist, and re-run filtering
+                                        this._advanced_TagFilter_InitialSeed = expression.groups.map( g => ( { groupOperator: g.groupOperator, literals: g.literals.map( l => ( { tagId: l.tagId, negated: l.negated } ) ) } ) )
+                                        this._advanced_TagFilter_Initial_BetweenOperator = expression.betweenGroups_Operator
+
+                                        window.setTimeout( ()=> { 	try {
+
+                                            this._save_Advanced_TagFilter_ToSessionStorage( this._advanced_TagFilter_InitialSeed, this._advanced_TagFilter_Initial_BetweenOperator )
+                                            this._searchesAndFolders_Update_FilterOnSearchTags()
+                                            this.setState({ force_Rerender: {} })
+
+                                        } catch (e) { reportWebErrorToServer.reportErrorObjectToServer({errorException: e}); throw e }
+                                        }, 10 )
+                                    } }
+                                />
+                            </div>
+
+                        ) : null }
+
                         {/*  Display "Filtering On" to show what search name, search id, and search tags filtering on  */}
 
-                        { this._searchName_SearchId_Filter_UserInput.length > 0 || this._search_Tags_Selections_Object.is_any_selections() ? (
+                        { this._searchName_SearchId_Filter_UserInput.length > 0
+                            || ( ( ! this.state.use_Advanced_TagFilter ) && this._search_Tags_Selections_Object.is_any_selections() )
+                            || ( this.state.use_Advanced_TagFilter && this._isAdvanced_TagFilter_Active() ) ? (
 
                             <div
                                 className=" filter-on-tags--currently-filtering "
-                                style={ { marginBottom: 15 } }
+                                style={ { marginTop: 20, marginBottom: 15, padding: 10 } }
                             >
                                 { this._searchName_SearchId_Filter_UserInput.length > 0 ? (  //  User Input value
-                                    <div  //  Add marginBottom if also have Search Tags to display
-                                        style={ { marginTop: 7, marginBottom : this._search_Tags_Selections_Object.is_any_selections() ? 5 : null } }
+                                    <div  //  Add marginBottom if also have Search Tags to display ( basic OR advanced tag filter )
+                                        style={ { marginBottom : ( this._search_Tags_Selections_Object.is_any_selections() || ( this.state.use_Advanced_TagFilter && this._isAdvanced_TagFilter_Active() ) ) ? 5 : null } }
                                     >
                                         <span
                                             style={ { fontWeight: "bold", fontSize: 18, whiteSpace: "nowrap" } }
@@ -1433,7 +1695,7 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
                                     </div>
                                 ) : null }
 
-                                { this._search_Tags_Selections_Object.is_any_selections() ? (
+                                { ( ! this.state.use_Advanced_TagFilter ) && this._search_Tags_Selections_Object.is_any_selections() ? (
 
                                     <div
                                         style={ { display: "grid", gridTemplateColumns: "min-content 1fr" } }
@@ -1445,7 +1707,7 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
                                                     Filtering on tags:
                                                 </span>
                                             </div>
-                                            <div style={ { fontSize: 10, marginBottom: 10 } }>
+                                            <div style={ { fontSize: 10 } }>
                                                 <Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component
                                                     title={
                                                         <span>
@@ -1478,6 +1740,7 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
                                             <Search_Tags_SelectSearchTags_DisplaySelectedTagsAndCategories_Component
                                                 searchTagData_Root={ this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root }
                                                 search_Tags_Selections_Object={ this._search_Tags_Selections_Object }
+                                                searchesPerTagId_Map={ this._searchesPerTagId_Map }
                                                 clearSelection_Callback={ () => {
 
                                                     this._search_Tags_Selections_Object = Search_Tags_Selections_Object.createEmptyInstance()
@@ -1493,7 +1756,64 @@ export class ProjectPage_SearchesSection_MainBlock_Component extends React.Compo
                                         </div>
                                     </div>
                                 ) : null }
+
+                                {/*  Advanced ( grouped CNF ) tag filter summary -- same shared block as "Filtering on text:"  */}
+                                { this.state.use_Advanced_TagFilter && this._isAdvanced_TagFilter_Active() ? (
+
+                                    <div
+                                        style={ { display: "grid", gridTemplateColumns: "min-content 1fr" } }
+                                    >
+                                        <div>
+                                            <div>
+                                                <span style={ { fontSize: 18, fontWeight: "bold", whiteSpace: "nowrap", marginRight: 5 }}
+                                                >
+                                                    Filtering on tags:
+                                                </span>
+                                            </div>
+                                            <div style={ { fontSize: 10 } }>
+                                                <Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component
+                                                    title={
+                                                        <span>
+                                                            Clear the tag filter &mdash; remove all groups and tags.
+                                                        </span>
+                                                    }
+                                                    { ...limelight_Tooltip_React_Extend_Material_UI_Library__Main__Common_Properties__For_FollowMousePointer() }
+                                                >
+                                                    <span
+                                                        className=" fake-link "
+                                                        style={ { fontSize: 10 } }
+                                                        onClick={ () => { this._clearAdvancedTagFilter() } }
+                                                    >
+                                                        clear
+                                                    </span>
+                                                </Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <Tag_Filter_Expression_Preview_Component
+                                                groups={ this._advanced_TagFilter_InitialSeed }
+                                                betweenGroups_Operator={ this._advanced_TagFilter_Initial_BetweenOperator }
+                                                searchTags_TagLookupMaps={ this._searchTags_TagLookupMaps }
+                                                searchesPerTagId_Map={ this._searchesPerTagId_Map }
+                                            />
+                                        </div>
+                                    </div>
+                                ) : null }
+
+                                {/*  Count of searches that passed the active filters ( bottom of the box )  */}
+                                <div style={ { marginTop: 10 } }>
+                                    <b>{ this._filtered_Searches_PassedCount() }</b>
+                                    { this._filtered_Searches_PassedCount() === 1 ? " search passes the filters" : " searches pass the filters" }
+                                </div>
                             </div>
+                        ) : null }
+
+                        {/*  Separator line between the tag-filter area and the searches list  */}
+
+                        { this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root && this.state.search_Tags_SelectSearchTags_Component_SearchTagData_Root.searchTag_Array.length > 0 ? (
+
+                            <div style={ { marginTop: 20, paddingTop: 14, borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: "#dddddd", marginBottom: 12 } }></div>
+
                         ) : null }
                     </div>
 

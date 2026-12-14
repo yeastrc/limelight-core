@@ -17,6 +17,11 @@ import {
     limelight_Tooltip_React_Extend_Material_UI_Library__Main__Common_Properties__For_FollowMousePointer,
     Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component
 } from "page_js/common_all_pages/tooltip_React_Extend_Material_UI_Library/limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component";
+import {
+    passwordTooLong_PageCheck__Get_Message_IfTooLong,
+    passwordTooLong_PageCheck__Get_Message_ServerSaidTooLong,
+    passwordTooLong_PageCheck__Get_PasswordMaxLength_UTF8_Bytes_FromPage
+} from "page_js/user_account_page_js/sub_parts/passwordTooLong_PageCheck";
 
 
 ///////
@@ -87,6 +92,7 @@ interface UserAccountManagementPage_Change_Password_Component_State {
     oldPasswordIncorrect?: boolean
 
     show_SavingMessage?: boolean
+    userMgmtFailure_UserMessage?: string
 
     force_ReRender?: object
 }
@@ -105,6 +111,8 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
 
     private _enableSaveButton = false
     private _mainBlock_VisibilityShow = false
+
+    private _passwordTooLong_Message : string = null  //  Displayed when not null.  Cleared on any input change
 
     /**
      *
@@ -194,6 +202,8 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
      */
     private _password_Input_Changed(event: React.ChangeEvent<HTMLInputElement>) : void {
 
+        this._passwordTooLong_Message = null;
+
         this._get_Password_InputField_AndValidate();
     }
 
@@ -215,7 +225,22 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
                 return;  // EARLY EXIT
             }
 
-            this.setState({ show_SavingMessage: true });
+            {
+                const passwordTooLong_Message = passwordTooLong_PageCheck__Get_Message_IfTooLong({
+                    password : newPasswordValue, maxBytes : passwordTooLong_PageCheck__Get_PasswordMaxLength_UTF8_Bytes_FromPage()
+                });
+                if ( passwordTooLong_Message ) {
+
+                    this._passwordTooLong_Message = passwordTooLong_Message;
+                    this._enableSaveButton = false
+
+                    this.setState({ force_ReRender: {} });
+
+                    return;  // EARLY EXIT
+                }
+            }
+
+            this.setState({ show_SavingMessage: true, userMgmtFailure_UserMessage: undefined });
 
             var requestData = {
                 password : newPasswordValue,
@@ -228,7 +253,10 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
 
             const promise_webserviceCallStandardPost = webserviceCallStandardPostResponse.promise;
 
-            promise_webserviceCallStandardPost.catch( () => { }  );
+            promise_webserviceCallStandardPost.catch( () => {
+                //  The error is already shown.  Remove the 'Saving Data' cover so the form can be used again.
+                this.setState({ show_SavingMessage: false });
+            }  );
 
             promise_webserviceCallStandardPost.then( ({ responseData }) => {
                 try {
@@ -239,11 +267,32 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
                         return;  // EARLY RETURN
                     }
 
+                    if ( responseData.userMgmtFailure_UserMessage ) {
+
+                        //  The call to the account service failed: show its message
+
+                        this.setState({ userMgmtFailure_UserMessage: responseData.userMgmtFailure_UserMessage, show_SavingMessage: false });
+
+                        return;  // EARLY RETURN
+                    }
+
                     if ( responseData.oldPasswordInvalid ) {
 
                         this._enableSaveButton = false
 
                         this.setState({ oldPasswordIncorrect: true, show_SavingMessage: false });
+
+                        return;  // EARLY RETURN
+                    }
+
+                    if ( responseData.passwordTooLong ) {
+
+                        this._passwordTooLong_Message = passwordTooLong_PageCheck__Get_Message_ServerSaidTooLong({
+                            password : newPasswordValue, maxBytes : passwordTooLong_PageCheck__Get_PasswordMaxLength_UTF8_Bytes_FromPage()
+                        });
+                        this._enableSaveButton = false
+
+                        this.setState({ show_SavingMessage: false, force_ReRender: {} });
 
                         return;  // EARLY RETURN
                     }
@@ -297,7 +346,6 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
                                 >
                                     <input type="password" placeholder="Old Password"
                                            className="edit-value-input-field  "
-                                           maxLength={ 40 }
                                            autoFocus={true}
                                            ref={ this._password_Old_Input_Ref }
                                            defaultValue={ "" }
@@ -320,12 +368,16 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
                                 >
                                     <input type="password" placeholder="New Password"
                                            className="edit-value-input-field  "
-                                           maxLength={ 40 }
                                            ref={ this._password_New_Input_Ref }
                                            defaultValue={ "" }
                                            onChange={ this._password_Input_Changed_BndThis }
                                     />
                                 </Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component>
+                                { ( this._passwordTooLong_Message ) ? (
+                                    <div style={ { color: "red", marginTop: 3 } }>
+                                        { this._passwordTooLong_Message }
+                                    </div>
+                                ) : null }
                             </div>
                             <div style={ { marginTop: 5, marginBottom: 6 } }>
                                 <Limelight_Tooltip_React_Extend_Material_UI_Library__Main_Tooltip_Component
@@ -336,7 +388,6 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
                                 >
                                     <input type="password" placeholder="Confirm New Password"
                                            className="edit-value-input-field  "
-                                           maxLength={ 40 }
                                            ref={ this._password_NewConfirm_Input_Ref }
                                            defaultValue={ "" }
                                            onChange={ this._password_Input_Changed_BndThis }
@@ -381,6 +432,12 @@ class UserAccountManagementPage_Change_Password_Component extends React.Componen
                                     Cancel
                                 </button>
                             </div>
+
+                            { ( this.state.userMgmtFailure_UserMessage ) ? (
+                                <div style={ { marginTop: 5, color: "red" } }>
+                                    { this.state.userMgmtFailure_UserMessage }
+                                </div>
+                            ) : null }
 
                             {/* Cover Div while updating server */}
 

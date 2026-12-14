@@ -25,8 +25,8 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,6 +78,7 @@ import org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.data_pages.rest_c
 import org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.rest_controller_utils_common.Marshal_RestRequest_Object_ToXML;
 import org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.rest_controller_utils_common.Unmarshal_RestRequest_XML_ToObject;
 import org.yeastrc.limelight.limelight_webapp.user_session_management.UserSession;
+import org.yeastrc.limelight.limelight_webapp.web_utils.HttpHeaderValue_Base64_Encoding;
 import org.yeastrc.limelight.limelight_webapp.web_utils.MarshalObjectToJSON;
 import org.yeastrc.limelight.limelight_webapp.web_utils.UnmarshalJSON_ToObject;
 import org.yeastrc.limelight.limelight_webapp.webservice_sync_tracking.Validate_WebserviceSyncTracking_CodeIF;
@@ -108,7 +109,7 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 	
 	//  Keep all these Strings in sync with the Javascript AJAX Send:
 
-	private static final String UPLOAD_FILE_HEADER_PARAMETER_PARAMS_WEB_JSON = "limelight_upload_file_params_json";
+	private static final String UPLOAD_FILE_HEADER_PARAMETER_PARAMS_WEB_JSON = "limelight_upload_file_params_json_base_64";
 
 	//  Keep all these Strings in sync with the Submit Program Send:
 	
@@ -190,7 +191,7 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 					AA_RestWSControllerPaths_Constants.PATH_START_ALL
 					+ AA_RestWSControllerPaths_Constants.PROJECT__UPLOAD_DATA_V2_UPLOAD_FILE_CHUNKING_UPLOAD_FILE_REST_WEBSERVICE_CONTROLLER
 			},
-			consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE )
+			consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE, produces = MediaType.APPLICATION_JSON_VALUE )
 
 	public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_JSON(
 
@@ -210,12 +211,14 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 
 			//    			String requestURL = httpServletRequest.getRequestURL().toString();
 
-			String uploadFileParamsJSON = httpServletRequest.getHeader( UPLOAD_FILE_HEADER_PARAMETER_PARAMS_WEB_JSON );
+			String uploadFileParamsJSON_Base64 = httpServletRequest.getHeader( UPLOAD_FILE_HEADER_PARAMETER_PARAMS_WEB_JSON );
 
-			if ( StringUtils.isEmpty( uploadFileParamsJSON ) ) {
+			if ( StringUtils.isEmpty( uploadFileParamsJSON_Base64 ) ) {
 				log.warn( "'" + UPLOAD_FILE_HEADER_PARAMETER_PARAMS_WEB_JSON + "' header parameter is not sent or is empty" );
 				throw new Limelight_WS_BadRequest_InvalidParameter_Exception();
 			}
+
+			String uploadFileParamsJSON = HttpHeaderValue_Base64_Encoding.decode_HttpHeaderValue_Base64_ToString( uploadFileParamsJSON_Base64 );
 
 			SubmitImport_V2_UploadFile_Chunking_Request_Common webserviceRequestHeaderContents = 
 					unmarshalJSON_ToObject.getObjectFromJSONString( uploadFileParamsJSON, SubmitImport_V2_UploadFile_Chunking_Request_Common.class );
@@ -296,7 +299,7 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 ////	@RequestMapping( 
 ////			path = AA_RestWSControllerPaths_Constants.,
 ////			method = RequestMethod.POST,
-////			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+////			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 //
 //    public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_XML(
 //
@@ -812,17 +815,17 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 
 			{ //  Aws_s3_region
 
-				final String amazonS3_bucketName__FromConfig = Limelight_UploadFiles_GET_S3_Bucket_Region_Configuration_Values.getInstance().get_S3_Region_Configuration_Value();
+				final String amazonS3_region__FromConfig = Limelight_UploadFiles_GET_S3_Bucket_Region_Configuration_Values.getInstance().get_S3_Region_Configuration_Value();
 				
 				boolean configChanged = false;
 
 				if ( StringUtils.isNotEmpty( fileImportTrackingSingleFileDTO.getAws_s3_region() ) ) {
 
-					if ( ! fileImportTrackingSingleFileDTO.getAws_s3_region().equals( amazonS3_bucketName__FromConfig ) ) {
+					if ( ! fileImportTrackingSingleFileDTO.getAws_s3_region().equals( amazonS3_region__FromConfig ) ) {
 				
 						configChanged = true;
 					}
-				} else if ( StringUtils.isNotEmpty( amazonS3_bucketName__FromConfig ) ) {
+				} else if ( StringUtils.isNotEmpty( amazonS3_region__FromConfig ) ) {
 					
 					configChanged = true;
 				}
@@ -993,6 +996,16 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 				if ( FileImportTrackingSingleFile_S3UploadPart_DTO != null ) {
 					//  Part number exists so validate the start end and then skip the upload.
 
+					//  TODO  S3 part-retry idempotency is NOT implemented -- this throws instead of skipping.
+					//        This branch is hit when the client re-sends a chunk whose S3 part was already
+					//        uploaded AND persisted (e.g. the 200 response was lost after the DB save committed,
+					//        then the client retried).  Throwing LimelightInternalErrorException returns HTTP 500,
+					//        which the client does NOT retry (only network/checksum errors are retried), so the
+					//        whole upload fails on what should be a recoverable duplicate.
+					//        To fix: validate that this existing part DTO's start/end byte range matches the
+					//        current request (getFileChunk_StartByte + contentLength), then SKIP the re-upload and
+					//        return success (setStatusSuccess(true)) so the retry is idempotent -- do NOT upload
+					//        the part again.  NOT DONE / NOT TESTED (no S3 env).
 
 					throw new LimelightInternalErrorException( "NOT HANDLED:  fileImportTrackingSingleFile_S3UploadPart_DAO.getFor_FileImportTrackingSingleFileId_S3_UploadPart_Number(...) returned a record");
 					
@@ -1046,6 +1059,15 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 				 {
 					 try ( InputStream inputStreamFromPOSTLocal = httpServletRequest.getInputStream() ) {
 
+						 //  TODO  The per-chunk SHA-256 integrity check is NOT performed on this S3 path.
+						 //        The browser always computes and sends webserviceRequestHeaderContents.getSha256_Value_ForChunk()
+						 //        for every chunk, but only the local-disk branch below verifies it (see the
+						 //        MessageDigest / setChecksumSHA256_NotMatch block).  On this S3 path the value is ignored,
+						 //        so S3 chunk uploads have weaker integrity than local ones.
+						 //        To add it: wrap inputStreamFromPOSTLocal in a java.security.DigestInputStream (SHA-256)
+						 //        so the hash is computed as bytes stream to S3, then after uploadPart compare it to
+						 //        getSha256_Value_ForChunk(); on mismatch do NOT persist the part DTO and return
+						 //        setChecksumSHA256_NotMatch(true) so the client retries.  NOT DONE / NOT TESTED (no S3 env).
 
 						 //  TODO  Duplicate the File validation below
 
@@ -1095,16 +1117,40 @@ public class Project_UploadData_V2_UploadFile_Chunking_Upload_File_RestWebservic
 					fileTotalSize = uploadedFileOnDisk.length();
 					
 					if ( webserviceRequestHeaderContents.getFileChunk_StartByte().longValue() < fileTotalSize ) {
-						
+
 						//  Already saved this block so skip
-		
+
 						webserviceResult.setStatusSuccess( true );
-						
+
 						return methodResults;  //  EARLY RETURN
 					}
 				}
 			}
-			
+
+			//  Enforce in-order, gap-free assembly.  The local-disk branch simply appends each chunk,
+			//  so the only correct StartByte at this point is exactly the current end of the assembled
+			//  file (fileTotalSize).  The "already saved" skip above handled StartByte < fileTotalSize,
+			//  so reaching here with StartByte != fileTotalSize means StartByte > fileTotalSize: a chunk
+			//  is missing or arrived out of order.  Appending it would silently corrupt the assembled
+			//  file (the wrong bytes would land at the wrong offset and the final size check could still
+			//  pass), so reject instead.
+			if ( webserviceRequestHeaderContents.getFileChunk_StartByte().longValue() != fileTotalSize ) {
+
+				String msg = "Chunk fileChunk_StartByte (" + webserviceRequestHeaderContents.getFileChunk_StartByte()
+						+ ") does not match current assembled file length (" + fileTotalSize
+						+ "); chunks must be uploaded in order with no gaps.  importTrackingId: " + importTrackingId
+						+ ", fileIndex: " + webserviceRequestHeaderContents.getFileIndex();
+				log.warn( msg );
+
+				webserviceResult.setStatusSuccess( false );
+				webserviceResult.setUploadKeyNotValid( true );
+
+				methodResults.returnBadRequestStatusCode = true;
+
+				//  EARLY RETURN
+				return methodResults;
+			}
+
 			//  Copy InputStream containing POST body into memory buffer and then into file on disk
 			{
 				//  Copy to in memory buffer first to ensure get full chunk before append to file

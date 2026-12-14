@@ -27,7 +27,12 @@ head_section_include_every_page.jsp
     	First hash 'sha256-LtIWLBFFzfYXdIGWJ2t/yMJVIYyKlWYs6JwRq0ESN9U='  
     	is for inline script in this file for IE testing.
     	
-    	https://www.gstatic.com/charts/loader.js is for Google Charts
+    	Google Charts is NOT used in Limelight and is not planned. (It was used in the
+    	app Limelight was originally copied from; this note is kept only as a reminder.)
+    	If Google Charts is ever added it will require CSP changes here: it loads from
+    	https://www.gstatic.com/charts/loader.js and also needs 'unsafe-eval'. If so, add
+    	the NARROWED path https://www.gstatic.com/charts/ -- do NOT widen the gstatic
+    	entry below back to all of https://www.gstatic.com/ (Google flags that as too broad).
     	
     	Chrome will display a console log for any inline scripts along with the hash code that can be added here.
     --%>
@@ -38,15 +43,21 @@ head_section_include_every_page.jsp
     		'self' 
     		'sha256-LtIWLBFFzfYXdIGWJ2t/yMJVIYyKlWYs6JwRq0ESN9U=' <%-- inline script in this file for IE testing. --%>
     		'sha256-319wADTDxjEQJFL1G+2TSXPRFK4SR/WciC6jFGqf3j8=' <%-- inline script in this file for Page Error reporting. --%>
-    		https://www.gstatic.com/  <%-- Google Charts Loader and Google Recaptcha data loaded from here --%>
-    		'unsafe-eval'             <%-- Required for Plotly WebGL detection and Google Charts (Google Charts currently NOT used) --%> 
+    		https://www.gstatic.com/recaptcha/  <%-- Google Recaptcha loads its resource bundles from here (narrowed path; see note above) --%>
+    		'unsafe-eval'             <%-- Required for Plotly WebGL: scattergl traces render via regl, which uses the Function constructor --%> 
     		https://www.googletagmanager.com/gtag/js  <%-- Google Analytics --%>
     		https://www.google-analytics.com/analytics.js   <%-- Google Analytics --%>
     		https://www.recaptcha.net/recaptcha/api.js  <%-- Google Recaptcha --%>
     		https://www.google.com/recaptcha/api.js  <%-- Google Recaptcha Original path --%>
     		;
     		object-src 'none';
+    		base-uri 'self';  <%-- lock <base> to same-origin; the app hangs all relative URLs off <base href="<contextPath>/">, so an injected off-origin <base> would repoint every relative link/resource --%>
+    		<%-- Anti-clickjacking (frame-ancestors) is NOT here: 'frame-ancestors' is IGNORED in a <meta> CSP.
+    		     It is delivered as a response HEADER (Content-Security-Policy: frame-ancestors 'self', plus
+    		     X-Frame-Options: SAMEORIGIN) in top_of_every_page_doctype__jsp_cache_directives.jsp. --%>
+    		form-action 'self';  <%-- Forms may only submit to this origin. Every Limelight form submits to the Limelight app itself (incl. the forms TypeScript builds+submits dynamically); Google reCAPTCHA does not submit a parent-page form cross-origin (its token posts to our own server, which then calls Google). --%>
     		">
+
  
 <%-- Included script tests for Internet Explorer. --%>
 <%--  Moved to inline script next

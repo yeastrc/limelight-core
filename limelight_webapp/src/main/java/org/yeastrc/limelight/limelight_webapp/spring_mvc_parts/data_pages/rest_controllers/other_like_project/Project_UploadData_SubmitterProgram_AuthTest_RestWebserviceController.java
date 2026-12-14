@@ -17,8 +17,8 @@
 */
 package org.yeastrc.limelight.limelight_webapp.spring_mvc_parts.data_pages.rest_controllers.other_like_project;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -96,7 +96,7 @@ public class Project_UploadData_SubmitterProgram_AuthTest_RestWebserviceControll
 //	@RequestMapping( 
 //			path = AA_RestWSControllerPaths_Constants.,
 //			method = RequestMethod.POST,
-//			consumes = MediaType.APPLICATION_JSON_UTF8_VALUE, produces = MediaType.APPLICATION_JSON_UTF8_VALUE)
+//			consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 
     public @ResponseBody ResponseEntity<byte[]>  webserviceMethod_XML(
 
@@ -134,6 +134,14 @@ public class Project_UploadData_SubmitterProgram_AuthTest_RestWebserviceControll
 		}
 		
 		SubmitImport_AuthTest_Response_PgmXML webserviceResult = new SubmitImport_AuthTest_Response_PgmXML();
+
+		//  Always report the submit-program version this webapp is coded for, on ALL response paths
+		//  (success AND every failure), so the Submit Import Program can learn the server's version from a
+		//  normal (successful) auth-test and select behavior accordingly (e.g. which upload header to
+		//  populate).  Previously this was set only on the 'program version too old' rejection path, so a
+		//  successful auth-test returned no server version.  Older servers do not set this at all, so the
+		//  program should treat a null value here (or a 404 on this webservice) as "old server".
+		webserviceResult.setSubmitProgramVersionNumber_Current_Per_Webapp( Limelight_SubmitImport_Version_Constants.SUBMIT_PROGRAM__CURRENT__VERSION_NUMBER );
 
 		if ( webserviceRequest.getSubmitProgramVersionNumber() == null ) {
 			

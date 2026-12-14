@@ -26,6 +26,9 @@
  	<script type="text/text" id="terms_of_service_id_string"><html><body><c:out value="${ termsOfServiceKey }"></body></html></c:out></script>
  </c:if>
  
+ <%-- Max password length (UTF-8 bytes) when setting a password.  Read by passwordTooLong_PageCheck.ts --%>
+ <script type="text/text" id="password_max_length_utf8_bytes"><c:out value="${ configSystemValues.passwordMaxLength_UTF8_Bytes }"></c:out></script>
+ 
  
 </head>
 <body class="
@@ -118,7 +121,7 @@
         </div>
 
         <div id="get_help_tab" class="bottom-tab"  > <%-- Add if put box to right for Help: style="border-right-width: 0px;" --%>
-            <a href="https://limelight-ms.readthedocs.io/en/latest/" target="_blank">Get Help</a>
+            <a href="https://limelight-ms.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer">Get Help</a>
         </div>
 
         <div id="signin_tab" class="bottom-tab" style="border-right-width: 0px;" > <%-- Add if put box to right for Help: style="border-right-width: 0px;" --%>
@@ -128,7 +131,7 @@
     </div>
     <div></div>
     <div style="border: 2px solid #d3d3d3;background-color: #fff;display: inline-block;margin-top:20px;width: 466px;">
-        <div style="padding: 10px;">Using Limelight in your work? Remember to <a target="_blank" href="https://limelight-ms.readthedocs.io/en/latest/#citing"><span style="font-weight:bold;">Cite Limelight</span></a>!</div>
+        <div style="padding: 10px;">Using Limelight in your work? Remember to <a target="_blank" rel="noopener noreferrer" href="https://limelight-ms.readthedocs.io/en/latest/#citing"><span style="font-weight:bold;">Cite Limelight</span></a>!</div>
     </div>
 </div>
 <%@ include file="/WEB-INF/jsp/jsp_header_footer/footer_main.jsp" %>
@@ -139,7 +142,7 @@
   
 <%@ include file="/WEB-INF/jsp/jsp_includes_body_start_body_end/body_before_main_script_include__script_include_libs__page_header_js.jsp" %>
   			
-<script type="text/javascript" src="static/js_generated_bundles/user_pages/userCreateAccount_Root-bundle.js?x=${ cacheBustValue }"></script>
+<script type="text/javascript" src="static/js_generated_bundles/user_pages/userCreateAccountPage_Root-bundle.js?x=${ cacheBustValue }"></script>
 	
 </body>
 </html>
