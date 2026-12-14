@@ -62,3 +62,7 @@ hs_err_pid*
 
 # Local-only docker compose override (points services at locally-built images)
 /docker-compose.override.yml
+
+# Playwright test results and reports
+**/test-results/
+**/playwright-report/

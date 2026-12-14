@@ -3,8 +3,14 @@
   "version": "0.0.1",
   "description": "limelight front end",
   "private": true,
-  "scripts": {},
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:debug": "playwright test --debug",
+    "test:report": "playwright show-report"
+  },
   "devDependencies": {
+    "@playwright/test": "^1.49.1",
     "@types/jquery": "^4.0.1",
     "@types/plotly.js-dist-min": "^2.3.4",
     "@types/react-dom": "^19.2.3",
